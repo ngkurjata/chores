@@ -124,7 +124,7 @@ function render() {
 }
 
 // How far the first to-do heading (past due if there is any, otherwise today) is from the top of the list.
-const offToday = () => $('now') ? $('now').querySelector('h2').getBoundingClientRect().top - document.querySelector('header').offsetHeight - 12 : 0;
+const offToday = () => $('now') ? $('now').querySelector('h2').getBoundingClientRect().top - document.querySelector('header').offsetHeight - 28 : 0;
 function showJump() {
   // Once someone has scrolled up far enough to see a couple of finished rows, they don't need the hint again.
   if (me && $('now') && $('past').querySelector('.row') && $('now').getBoundingClientRect().top - document.querySelector('header').offsetHeight > 130) ls.set('choresSeenPast-' + me, '1');
