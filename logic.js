@@ -4,7 +4,7 @@
   const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
   const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
   const dow = s => toDate(s).getDay();
-  const AHEAD = 13, WINDOW = 28;
+  const AHEAD = 13, WINDOW = 28, PARENT_LEAD = 10;
 
   // One eligible person = always theirs. Otherwise a repeat sign-up, otherwise unclaimed.
   function owner(chore, due) {
@@ -44,23 +44,24 @@
         for (const p of t.done_by) if (r[p]) { r[p].done += t.points / t.done_by.length; r[p].count++; }
       } else if (t.status === 'open' && r[t.who]) {
         if (t.due < today) r[t.who].late++;
-        else if (t.due <= to) r[t.who].coming += pts[t.chore_id] || 0;
+        else if (t.due <= to) r[t.who].coming += t.points ?? pts[t.chore_id] ?? 0;
       }
     }
     return r;
   }
 
-  // Who should do it: lowest (done + coming up) first; ties go to whoever did this chore longest ago.
-  function rank(chore, people, chores, tasks, today) {
+  // Who should do it: lowest (done + coming up) first, but a parent only passes a kid when more than
+  // PARENT_LEAD points behind them. Ties go to kids, then to whoever did this chore longest ago.
+  function rank(chore, people, chores, tasks, today, parents = []) {
     const tot = totals(people, chores, tasks, today);
     const ok = chore.who.length ? people.filter(p => chore.who.includes(p)) : people;
     const last = p => tasks.filter(t => t.chore_id === chore.id && t.status === 'done' && t.done_by.includes(p)).map(t => t.closed_on).sort().pop() || '';
-    return ok.map(p => ({ p, ...tot[p], last: last(p), score: tot[p].done + tot[p].coming }))
-      .sort((a, b) => a.score - b.score || (a.last < b.last ? -1 : a.last > b.last ? 1 : 0));
+    return ok.map(p => ({ p, ...tot[p], last: last(p), adult: parents.includes(p) ? 1 : 0, score: tot[p].done + tot[p].coming + (parents.includes(p) ? PARENT_LEAD : 0) }))
+      .sort((a, b) => a.score - b.score || a.adult - b.adult || (a.last < b.last ? -1 : a.last > b.last ? 1 : 0));
   }
 
-  // Sign-up closes the night before. Pop-up chores like snow stay open until someone takes them.
-  const canSignUp = (t, c, me, today) => t.status === 'open' && !t.who && (t.due > today || c.freq === 'ondemand') && (!c.who.length || c.who.includes(me));
+  // Sign-up closes the night before. Chores that just came up, like snow, stay open until someone takes them.
+  const canSignUp = (t, c, me, today) => t.status === 'open' && !t.who && (t.due > today || c.freq === 'ondemand' || t.slot.startsWith('x')) && (!c.who.length || c.who.includes(me));
 
-  g.Logic = { iso, toDate, addDays, dow, owner, missing, totals, rank, canSignUp, AHEAD, WINDOW };
+  g.Logic = { iso, toDate, addDays, dow, owner, missing, totals, rank, canSignUp, AHEAD, WINDOW, PARENT_LEAD };
 })(typeof window !== 'undefined' ? window : globalThis);

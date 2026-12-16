@@ -8,6 +8,7 @@ let D = { people: [], chores: [], tasks: [] }, me = ls.get('choresMe'), tab = 's
 
 const chore = t => D.chores.find(c => c.id === t.chore_id);
 const names = () => D.people.map(p => p.name);
+const parents = () => D.people.filter(p => p.admin).map(p => p.name);
 const isAdmin = () => !!D.people.find(p => p.name === me && p.admin);
 const color = p => 'var(--p' + Math.max(0, names().indexOf(p)) % 4 + ')';
 const av = p => p ? `<span class="av" style="background:${color(p)}" title="${esc(p)}">${esc(p[0])}</span>` : '<span class="av none" title="Nobody yet">?</span>';
@@ -17,6 +18,9 @@ const day = s => { const n = Math.round((L.toDate(s) - L.toDate(today())) / 864e
 const freqText = c => c.freq === 'ondemand' ? 'When needed' : c.freq === 'interval' ? 'Every ' + (c.every_days === 1 ? 'day' : c.every_days % 30 === 0 ? (c.every_days / 30 === 1 ? 'month' : c.every_days / 30 + ' months') : c.every_days % 7 === 0 ? (c.every_days === 7 ? 'week' : c.every_days / 7 + ' weeks') : c.every_days + ' days')
   : c.days.length === 7 ? 'Every day' : c.days.slice().sort().map(d => DAYS[d]).join(', ');
 const whoText = c => !c.who.length ? 'Anyone' : c.who.length === 1 ? 'Always ' + c.who[0] : c.who.join(' or ');
+// A task can carry its own score (set when it was added); otherwise it uses the chore's.
+const worth = t => t.points ?? chore(t).points;
+const extra = t => t.slot.startsWith('x');
 const open = () => D.tasks.filter(t => t.status === 'open' && chore(t)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : chore(a).sort - chore(b).sort);
 
 async function refresh() {
@@ -32,13 +36,14 @@ async function run(fn) {
   try { await fn(); await refresh(); } catch (e) { console.error(e); toast("That didn't save. Check your connection and try again."); try { await refresh(); } catch (x) {} }
   busy = false;
 }
+const toastEl = $('toast');
 function toast(msg, undo, more) {
-  undoId = undo || null; clearTimeout(toastT);
+  undoId = undo || null; clearTimeout(toastT); ($('dlg').open ? $('dlg') : document.body).append(toastEl);
   $('toast').innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button data-a="undo">Undo</button>' : '') + (more || ''); $('toast').hidden = false;
   toastT = setTimeout(() => $('toast').hidden = true, 7000);
 }
-const sheet = h => { $('dlg').innerHTML = h; if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; };
-const shut = () => { if ($('dlg').open) $('dlg').close(); };
+const sheet = h => { document.body.append(toastEl); $('dlg').innerHTML = h; if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; };
+const shut = () => { document.body.append(toastEl); if ($('dlg').open) $('dlg').close(); };
 
 const row = (t, meta, btn, cls, face) => `<div class="row ${cls || ''}">${face || av(t.status === 'done' ? t.done_by[0] : t.who)}<div><b>${esc(chore(t).name)}</b><span class="mut">${meta}</span></div>${btn || ''}</div>`;
 const b = (a, id, text, cls, more) => `<button data-a="${a}" data-id="${esc(id)}" class="${cls || ''}" ${more || ''}>${text}</button>`;
@@ -57,7 +62,7 @@ const views = {
       // The circle is the way in: admins assign from it, everyone else uses it for their own chores.
       const tap = isAdmin() || t.who === me ? 'more' : can ? 'claim' : '';
       const label = t.who ? `Change who does ${c.name}, ${day(t.due)}. Now ${t.who}` : tap === 'claim' ? `Sign up for ${c.name}, ${day(t.due)}` : `Assign ${c.name}, ${day(t.due)}`;
-      return row(t, (t.due < T ? `<span class="late">${day(t.due)}</span> · ` : '') + `${who} · ${pts(c.points)}`, main, '', tap && b(tap, t.id, av(t.who), 'face', `aria-label="${esc(label)}"`));
+      return row(t, (t.due < T ? `<span class="late">${day(t.due)}</span> · ` : '') + `${who} · ${pts(worth(t))}`, main, '', tap && b(tap, t.id, av(t.who), 'face', `aria-label="${esc(label)}"`));
     };
     const next = o.filter(t => t.due >= T && (allDays || t.due <= end));
     let h = `<section id="past"><p class="mut">${past.length ? 'Finished in the last two weeks' : 'Finished chores will show up here.'}</p>${group(past, 'closed_on', t => row(t, (t.status === 'skipped' ? 'Skipped' : `${esc(t.done_by.join(' and '))} · ${pts(t.points)}`), b('undo', t.id, 'Undo', 'link'), 'done'), 'Finished ')}</section><section id="now">`;
@@ -65,7 +70,7 @@ const views = {
     if (late.length) h += '<h2 class="late">Past due</h2>' + late.map(line).join('') + (isAdmin() && late.length > 1 ? b('skiplate', '', `Skip all ${late.length} past due`, 'link') : '');
     const now = next.filter(t => t.due === T);
     h += '<h2>To do today</h2>' + (now.map(line).join('') || '<p class="mut">Nothing left for today.</p>');
-    if (D.chores.some(c => c.active && c.freq === 'ondemand')) h += b('popup', '', 'Something just came up (like snow)', 'link');
+    h += b('popup', '', 'Something just came up', 'cta');
     h += group(next.filter(t => t.due > T), 'due', line);
     return h + (allDays ? '' : b('alldays', '', 'Show later chores', 'wide')) + '</section>';
   },
@@ -95,7 +100,7 @@ function render() {
 }
 
 const markDone = (t, by) => run(async () => {
-  const won = await Store.setTask(t.id, { status: 'done', done_by: by, points: chore(t).points, closed_on: today(), closed_at: new Date().toISOString() }, 'open');
+  const won = await Store.setTask(t.id, { status: 'done', done_by: by, points: worth(t), closed_on: today(), closed_at: new Date().toISOString() }, 'open');
   won ? toast(`${chore(t).name}: ${by.join(' and ')}`, t.id) : toast('Someone already marked that one.');
 });
 const skip = t => Store.setTask(t.id, { status: 'skipped', closed_on: today(), closed_at: new Date().toISOString() }, 'open');
@@ -127,7 +132,7 @@ async function saveChore(f) {
   shut();
   await run(async () => {
     const s = await Store.saveChore(c), mine = D.tasks.filter(t => t.chore_id === s.id && t.status === 'open' && t.due >= T);
-    const gone = mine.filter(t => old.freq !== freq || (freq === 'days' && !days.includes(L.dow(t.due))));
+    const gone = mine.filter(t => !extra(t) && (old.freq !== freq || (freq === 'days' && !days.includes(L.dow(t.due)))));
     await Store.delTasks(gone.map(t => t.id));
     for (const t of mine.filter(t => !gone.includes(t))) {
       const patch = {};
@@ -144,6 +149,57 @@ async function saveChore(f) {
   });
 }
 
+// "Something just came up": one question per screen, big buttons, nothing saved until the last answer.
+let K = null;
+const picked = () => D.chores.find(c => c.id === K.pick);
+const ksteps = () => {
+  const n = K.pick === 'new', c = !n && K.pick && picked();
+  return ['pick', ...(n ? ['name'] : []), 'points', ...(n ? ['kind'] : []), ...(n && K.kind === 'repeat' ? ['often', ...(K.often === 'days' ? ['days'] : K.often === 'every' ? ['every'] : [])] : []),
+    ...(n && K.kind === 'repeat' && K.often !== 'every' ? [] : ['when']), ...(c && c.who.length === 1 ? [] : ['who'])];
+};
+function kset(o) { Object.assign(K, o); K.i++; K.i < ksteps().length ? kiosk() : ksave(); }
+const big = (v, title, note, face) => `<button class="big" data-a="k" data-id="${esc(v)}">${face || ''}<span>${title}${note ? `<small>${note}</small>` : ''}</span></button>`;
+const kform = (body, label) => `<form id="kf">${body}<button class="pri wide">${label || 'Next'}</button></form>`;
+const kviews = {
+  pick: () => ['What came up?', big('pick=new', 'Something new', "It's not on the list") + '<h3>From the list</h3>' + D.chores.filter(c => c.active).sort((a, b) => (b.freq === 'ondemand') - (a.freq === 'ondemand')).map(c => big('pick=' + c.id, esc(c.name), `Usually ${pts(c.points)}`)).join('')],
+  name: () => ['What needs doing?', kform(`<input name="name" maxlength="80" required autofocus autocomplete="off" aria-label="Chore name" placeholder="Such as clean the garage" value="${esc(K.name || '')}">`)],
+  points: () => { const u = picked()?.points; return ['How big a job is it?', [[1, 'A minute or two'], [2, 'Quick'], [3, 'Medium'], [4, 'Big'], [5, 'Huge']].map(([n, l]) => big('points=' + n, pts(n), l + (u === n ? ' · usual score' : ''))).join('')]; },
+  kind: () => ['Just this once, or repeating?', big('kind=once', 'Just this once') + big('kind=repeat', 'Repeating', 'It goes on the chore list')],
+  often: () => ['How often?', big('often=daily', 'Every day') + big('often=days', 'Certain days of the week') + big('often=every', 'Every so often', 'Such as every 2 weeks')],
+  days: () => ['Which days?', kform(checks('days', DAYS.map((d, i) => [i, d]), v => (K.days || []).includes(v)))],
+  every: () => ['How often?', kform(`<div class="two"><input type="number" name="every" min="1" max="99" required value="${K.every || 2}" aria-label="Number"><select name="unit" aria-label="Unit">${[[1, 'days'], [7, 'weeks'], [30, 'months']].map(([v, l]) => `<option value="${v}" ${v === (K.unit || 7) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`)],
+  when: () => [K.kind === 'repeat' ? 'When is the first time?' : 'When does it need doing?', big('due=' + today(), 'Today') + big('due=' + L.addDays(today(), 1), 'Tomorrow') + `<h3>Another day</h3>` + kform(`<input type="date" name="due" required min="${today()}" aria-label="Date">`, 'Use this date')],
+  who: () => {
+    const c = picked(), rep = K.kind === 'repeat', r = L.rank(c || { id: '', who: [] }, names(), D.chores, D.tasks, today(), parents()), can = r.some(x => x.p === me);
+    return [rep ? 'Who does it each time?' : 'Who should do it?', big('who=', rep ? 'Anyone' : 'Leave it open', rep ? 'People sign up each time' : 'Anyone can take it', av(null)) + (can ? big('who=' + me, rep ? 'Always me' : "I'll do it", '', av(me)) : '')
+      + (isAdmin() ? `<h3>Or pick someone</h3><p class="mut">Kids first, unless a parent is more than ${L.PARENT_LEAD} points behind.</p>` + r.filter(x => x.p !== me).map(x => big('who=' + x.p, (rep ? 'Always ' : '') + esc(x.p), `${pts(x.done)} done · ${num(x.coming)} coming up`, av(x.p))).join('') : '')];
+  }
+};
+function kiosk() {
+  const [title, body] = kviews[ksteps()[K.i]](), c = K.pick && K.i ? (K.pick === 'new' ? K.name : picked().name) : '';
+  sheet(`<div class="kiosk"><div class="kbar">${b('kback', '', K.i ? '← Back' : 'Cancel', 'link')}${K.i ? b('shut', '', 'Cancel', 'link') : ''}</div>${c ? `<p class="mut">${esc(c)}${K.points && ksteps()[K.i] !== 'points' ? ' · ' + pts(+K.points) : ''}</p>` : ''}<h2>${title}</h2>${body}</div>`);
+}
+function ksave() {
+  const k = K, score = Number(k.points), who = k.who || null, T = today(), due = k.due || T; shut();
+  run(async () => {
+    let c = D.chores.find(c => c.id === k.pick);
+    const rep = k.kind === 'repeat', how = !who ? null : who === me ? 'signup' : 'admin';
+    if (rep) {
+      const every = k.often === 'every';
+      await Store.saveChore({ name: k.name, freq: every ? 'interval' : 'days', days: every ? [] : k.often === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : k.days, every_days: every ? k.every * k.unit : null, next_due: every ? due : null, points: score, who: who ? [who] : [], standing: {}, active: true, sort: Math.max(0, ...D.chores.map(x => x.sort)) + 10 });
+      return toast(`${k.name} is on the chore list.`);
+    }
+    // A one-off is a chore that never joins the list, so it shows up once and that's it.
+    if (!c) c = await Store.saveChore({ name: k.name, freq: 'ondemand', days: [], every_days: null, next_due: null, points: score, who: [], standing: {}, active: false, sort: 5 });
+    const own = c.who.length === 1 ? { who: c.who[0], how: 'default' } : { who, how }, points = score === c.points ? null : score;
+    // Something like sheets is already waiting for its next turn, so bring that one forward instead of adding a second.
+    const wait = c.freq === 'interval' && D.tasks.find(t => t.chore_id === c.id && t.status === 'open');
+    if (wait) await Store.setTask(wait.id, { due, points, ...own }, 'open');
+    else await Store.addTasks([{ chore_id: c.id, slot: 'x' + Date.now(), due, points, ...own }]);
+    toast(`${c.name} is on the schedule for ${day(due).replace(/^T/, 't')}${own.who ? ', for ' + (own.who === me ? 'you' : own.who) : ''}.`);
+  });
+}
+
 const acts = {
   tab(id) { tab = id; jump = true; render(); if (id !== 'schedule') scrollTo(0, 0); },
   iam(p) { me = p; jump = true; ls.set('choresMe', p); if ($('dlg').open) shut(); render(); },
@@ -152,35 +208,36 @@ const acts = {
   done(id) {
     const t = D.tasks.find(t => t.id === id); if (!t) return; shut();
     if (t.who === me) return markDone(t, [me]);
-    sheet(`<form id="df" data-id="${id}"><h2>Who did it?</h2><p>${esc(chore(t).name)}, ${pts(chore(t).points)}. If you pick two, they split the points.</p>${checks('by', names().map(p => [p, p]), v => v === me)}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Mark done</button></div></form>`);
+    sheet(`<form id="df" data-id="${id}"><h2>Who did it?</h2><p>${esc(chore(t).name)}, ${pts(worth(t))}. If you pick two, they split the points.</p>${checks('by', names().map(p => [p, p]), v => v === me)}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Mark done</button></div></form>`);
   },
   undo(id) {
     id = id || undoId; $('toast').hidden = true;
-    run(async () => { await Store.delTasks(D.tasks.filter(t => t.slot === 'after:' + id && t.status === 'open').map(t => t.id)); await Store.setTask(id, { status: 'open', done_by: [], points: null, closed_on: null, closed_at: null }); });
+    run(async () => { await Store.delTasks(D.tasks.filter(t => t.slot === 'after:' + id && t.status === 'open').map(t => t.id)); await Store.setTask(id, { status: 'open', done_by: [], ...(D.tasks.some(t => t.id === id && extra(t)) ? {} : { points: null }), closed_on: null, closed_at: null }); });
   },
   claim(id) {
     const t = D.tasks.find(t => t.id === id), c = chore(t), d = DAYS[L.dow(t.due)];
-    run(async () => { await Store.setTask(id, { who: me, how: 'signup' }, 'unclaimed') ? toast(`${c.name} is yours.`, null, c.freq === 'days' ? b('repeat', id, `Make it every ${d}`) : '') : toast('Someone just took that one.'); });
+    run(async () => { await Store.setTask(id, { who: me, how: 'signup' }, 'unclaimed') ? toast(`${c.name} is yours.`, null, c.freq === 'days' && !extra(t) ? b('repeat', id, `Make it every ${d}`) : '') : toast('Someone just took that one.'); });
   },
   drop(id) { shut(); run(() => Store.setTask(id, { who: null, how: null }, 'open')); },
   repeat(id) { $('toast').hidden = true; shut(); standing(id, true); }, norepeat(id) { shut(); standing(id, false); },
   more(id) {
     const t = D.tasks.find(t => t.id === id), c = chore(t), T = today(), d = DAYS[L.dow(t.due)], mine = t.who === me;
     const own = [b('done', id, t.due > T ? 'Mark done early' : 'Mark done', mine ? 'pri' : '')];
-    if (mine && c.freq === 'days' && t.due > T) own.push(b(t.how === 'repeat' ? 'norepeat' : 'repeat', id, t.how === 'repeat' ? `Stop every ${d}` : `Make it every ${d}`));
+    if (mine && c.freq === 'days' && !extra(t) && t.due > T) own.push(b(t.how === 'repeat' ? 'norepeat' : 'repeat', id, t.how === 'repeat' ? `Stop every ${d}` : `Make it every ${d}`));
     if (mine && t.due > T && (t.how === 'signup' || t.how === 'repeat')) own.push(b('drop', id, "I can't do it"));
     if (isAdmin()) own.push(b('skip', id, 'Skip it'));
-    const r = isAdmin() ? L.rank(c, names(), D.chores, D.tasks, T) : [];
+    const r = isAdmin() ? L.rank(c, names(), D.chores, D.tasks, T, parents()) : [];
     const opts = `<div class="opts">${own.join('')}</div>`;
-    const list = r.length ? `<h3>${t.who ? 'Give it to someone else' : 'Who should do it?'}</h3><p class="mut">Fewest points first.</p>` + r.map((x, i) => `<div class="row">${av(x.p)}<div><b>${i + 1}. ${esc(x.p)}</b><span class="mut">${pts(x.done)} done · ${num(x.coming)} coming up</span></div><button data-a="give" data-id="${id}" data-p="${esc(x.p)}" class="${!t.who && !i ? 'pri' : ''}" ${t.who === x.p ? 'disabled' : ''}>${t.who === x.p ? 'Has it' : 'Assign'}</button></div>`).join('') : '';
-    sheet(`<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)} · ${pts(c.points)} · ${t.who ? esc(t.who) : 'Nobody yet'}</p>` + (t.who ? opts + list : list + opts) + b('shut', '', 'Close', 'wide'));
+    const list = r.length ? `<h3>${t.who ? 'Give it to someone else' : 'Who should do it?'}</h3><p class="mut">Kids first, unless a parent is more than ${L.PARENT_LEAD} points behind.</p>` + r.map((x, i) => `<div class="row">${av(x.p)}<div><b>${i + 1}. ${esc(x.p)}</b><span class="mut">${pts(x.done)} done · ${num(x.coming)} coming up</span></div><button data-a="give" data-id="${id}" data-p="${esc(x.p)}" class="${!t.who && !i ? 'pri' : ''}" ${t.who === x.p ? 'disabled' : ''}>${t.who === x.p ? 'Has it' : 'Assign'}</button></div>`).join('') : '';
+    sheet(`<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)} · ${pts(worth(t))} · ${t.who ? esc(t.who) : 'Nobody yet'}</p>` + (t.who ? opts + list : list + opts) + b('shut', '', 'Close', 'wide'));
   },
   give(id, el) { const p = el.dataset.p; shut(); run(async () => { await Store.setTask(id, { who: p, how: 'admin' }, 'open'); toast('Assigned to ' + p + '.'); }); },
   skip(id) { const t = D.tasks.find(t => t.id === id); shut(); run(async () => { await skip(t); toast(chore(t).name + ' skipped.', id); }); },
   skiplate() { const n = open().filter(t => t.due < today()); sheet(`<h2>Skip ${n.length} past-due chores?</h2><p>Nobody gets points for them. You can undo any of them by scrolling up on the schedule.</p><div class="acts"><button data-a="shut">Cancel</button>${b('skiplateyes', '', 'Skip them', 'pri')}</div>`); },
   skiplateyes() { const n = open().filter(t => t.due < today()); shut(); run(() => Promise.all(n.map(skip))); },
-  popup() { sheet('<h2>What needs doing?</h2>' + D.chores.filter(c => c.active && c.freq === 'ondemand').map(c => b('post', c.id, `${esc(c.name)} · ${pts(c.points)}`, 'wide')).join('') + b('shut', '', 'Cancel', 'link wide')); },
-  post(id) { const c = D.chores.find(c => c.id === id), due = today(); shut(); run(async () => { await Store.addTasks([{ chore_id: id, slot: 'x' + Date.now(), due, ...L.owner(c, due) }]); toast(c.name + ' is on the list.'); }); },
+  popup() { K = { i: 0 }; kiosk(); },
+  k(v) { const [key, val] = v.split('='); kset({ [key]: val }); },
+  kback() { if (K.i) { K.i--; kiosk(); } else shut(); },
   edit(id) { editor(D.chores.find(c => c.id === id)); },
   remove(id) { const c = D.chores.find(c => c.id === id); sheet(`<h2>Remove ${esc(c.name)}?</h2><p>It comes off everyone's list. Points already earned stay.</p><div class="acts"><button data-a="shut">Keep it</button>${b('removeyes', id, 'Remove', 'pri')}</div>`); },
   removeyes(id) { const c = D.chores.find(c => c.id === id); shut(); run(async () => { await Store.saveChore({ ...c, active: false }); await Store.delTasks(D.tasks.filter(t => t.chore_id === id && t.status === 'open').map(t => t.id)); }); }
@@ -205,6 +262,13 @@ document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'cf') return saveChore(f);
   if (f.id === 'df') { const by = new FormData(f).getAll('by'); if (!by.length) return toast('Pick who did it.'); shut(); return markDone(D.tasks.find(t => t.id === f.dataset.id), by); }
+  if (f.id === 'kf') {
+    const v = new FormData(f), st = ksteps()[K.i];
+    if (st === 'name') return v.get('name').trim() ? kset({ name: v.get('name').trim() }) : toast('Give it a name.');
+    if (st === 'days') return v.getAll('days').length ? kset({ days: v.getAll('days').map(Number) }) : toast('Pick at least one day.');
+    if (st === 'every') return kset({ every: Number(v.get('every')), unit: Number(v.get('unit')) });
+    return kset({ due: v.get('due') });
+  }
   if (f.id === 'lf') { try { await Store.signIn(f.email.value.trim(), f.password.value); await start(); } catch (x) { $('lerr').textContent = "That didn't work. Check the email and password."; } }
 });
 
