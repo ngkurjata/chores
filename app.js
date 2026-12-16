@@ -92,7 +92,7 @@ function render() {
   $('title').textContent = { schedule: new Date().toLocaleDateString('en-CA', { weekday: 'long' }), scores: 'Who did what', chores: 'Chore list' }[tab];
   $('sub').textContent = mine ? `${mine} for you to do` : "You're all caught up";
   $('me').hidden = $('nav').hidden = false; $('me').innerHTML = av(me) + esc(me);
-  $('tabs').innerHTML = [['schedule', 'Schedule'], ['scores', 'Scores'], ...(isAdmin() ? [['chores', 'Chores']] : [])].map(([k, l]) => `<button data-a="tab" data-id="${k}" ${k === tab ? 'aria-current="page"' : ''}>${l}</button>`).join('');
+  $('tabs').innerHTML = [['schedule', 'Schedule'], ...(isAdmin() ? [['chores', 'Chores']] : []), ['scores', 'Scores']].map(([k, l]) => `<button data-a="tab" data-id="${k}" ${k === tab ? 'aria-current="page"' : ''}>${l}</button>`).join('');
   // Hold the list still on redraw, even when a finished chore moves up into the section above.
   const was = $('now') && !jump ? $('now').getBoundingClientRect().top : null;
   $('main').innerHTML = views[tab]();
