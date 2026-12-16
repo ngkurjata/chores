@@ -64,7 +64,7 @@ const views = {
       // The circle is the way in: admins assign from it, everyone else uses it for their own chores.
       const tap = isAdmin() || t.who === me ? 'more' : can ? 'claim' : '';
       const label = t.who ? `Change who does ${c.name}, ${day(t.due)}. Now ${t.who}` : tap === 'claim' ? `Sign up for ${c.name}, ${day(t.due)}` : `Assign ${c.name}, ${day(t.due)}`;
-      return row(t, (t.due < T ? `<span class="late">${day(t.due)}</span> · ` : '') + `${who} · ${pts(worth(t))}`, main, '', tap && b(tap, t.id, av(t.who), 'face', `aria-label="${esc(label)}"`));
+      return row(t, (t.due < T ? `<span class="late">${day(t.due)}</span> · ` : '') + `${who} · ${pts(worth(t))}`, main, t.who === me ? 'mine' : '', tap && b(tap, t.id, av(t.who), 'face', `aria-label="${esc(label)}"`));
     };
     const next = o.filter(t => t.due >= T && (allDays || t.due <= end));
     let h = `<section id="past"><p class="mut">${past.length ? 'Finished in the last two weeks' : 'Finished chores will show up here.'}</p>${group(past, 'closed_on', t => row(t, (t.status === 'skipped' ? 'Skipped' : `${esc(t.done_by.join(' and '))} · ${pts(t.points)}`), b('undo', t.id, 'Undo', 'link'), 'done'), 'Finished ')}</section><section id="now">`;
