@@ -61,7 +61,7 @@ const b = (a, id, text, cls, more) => `<button data-a="${a}" data-id="${esc(id)}
 const views = {
   // Finished chores sit above #now, what's next sits below it. The page opens at #now.
   schedule() {
-    const T = today(), o = open(), late = o.filter(t => t.due < T), end = L.addDays(T, 7);
+    const T = today(), o = open(), back = backlog(), late = o.filter(t => t.due < T && (!back.includes(t) || (!isAdmin() && isMine(t)))), end = L.addDays(T, 7);
     // Done chores sit on the day they were done. Missed and not-needed ones stay on the day they were due.
     const when = t => t.status === 'done' ? t.closed_on : t.due;
     const past = D.tasks.filter(t => chore(t) && when(t) >= L.addDays(T, -13) && (t.status === 'done' || t.status === 'missed' || (t.status === 'skipped' && t.due < T))).sort((a, b) => when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : a.closed_at < b.closed_at ? -1 : 1);
@@ -83,6 +83,7 @@ const views = {
       : row(t, t.status === 'skipped' ? 'Not needed' : `<span class="late">Never happened</span>${t.who ? ' · ' + esc(say(L.team(t))) + (t.points ? ' · ' + pts(t.points) + (t.helpers?.length ? ' each' : '') : '') : ''}`, isAdmin() ? b('undo', t.id, 'Undo', 'link') : '', 'off', t.status === 'skipped' || !t.who ? '<span class="av none">–</span>' : '');
     let h = `<section id="past"><p class="mut">${past.length ? 'The last two weeks' : 'Finished chores will show up here.'}</p>${group(past, when, d => d === T ? 'Earlier today' : day(d), pastLine)}</section><section id="now">`;
     if (past.length && !ls.get('choresSeenPast-' + me)) h += b('up', '', "↑ Recently Completed", 'link');
+    if (back.length && isAdmin()) h += `<h2>Catch up</h2><div class="row"><div><b>Fill in earlier days</b><span class="mut">${back.length} chores, ${day(back[0].due)} to ${day(back[back.length - 1].due).toLowerCase() === 'yesterday' ? 'yesterday' : day(back[back.length - 1].due)}</span></div>${b('catchup', '', 'Start', 'pri')}</div>`;
     if (late.length) h += '<h2 class="late">Past due</h2>' + late.map(line).join('') + (isAdmin() && late.length > 1 ? b('skiplate', '', `Skip all ${late.length} past due`, 'link') : '');
     const now = next.filter(t => t.due === T);
     h += '<h2>To do today</h2>' + (now.map(line).join('') || '<p class="mut">Nothing left for today.</p>');
@@ -123,8 +124,29 @@ function showJump() {
 }
 addEventListener('scroll', showJump, { passive: true });
 
+// A pile of unmarked daily chores (after a trip, say) gets its own fill-in screen instead of burying today.
+const backlog = () => { const l = open().filter(t => t.due < today() && chore(t).freq === 'days' && !extra(t)); return l.length > 8 ? l : []; };
+const toFill = () => open().filter(t => t.due < today() && chore(t).freq === 'days' && !extra(t));
+function catchup() {
+  const all = toFill(), days = [...new Set(all.map(t => t.due))].sort();
+  if (!days.length) { shut(); return toast('All caught up.'); }
+  const d = days[days.length - 1], list = all.filter(t => t.due === d);
+  sheet(`<form id="uf" data-id="${d}"><p class="mut">${days.length === 1 ? 'Last day' : days.length + ' days left'}</p><h2>${L.toDate(d).toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })}</h2><p class="mut">Tap everyone who did it. Anything left blank is skipped.</p>${list.map(t => `<div class="row"><div><b>${esc(chore(t).name)}</b><span class="mut">${pts(worth(t))}</span></div><span class="who">${names().map(p => `<label><input type="checkbox" name="${t.id}" value="${esc(p)}" aria-label="${esc(p)}, ${esc(chore(t).name)}">${av(p)}</label>`).join('')}</span></div>`).join('')}<div class="acts"><button type="button" data-a="shut">Finish later</button><button class="pri">${days.length === 1 ? 'Save' : 'Save, next day'}</button></div></form>`);
+}
+function saveDay(f) {
+  const v = new FormData(f), d = f.dataset.id, at = new Date(d + 'T20:00:00').toISOString();
+  const list = [...new Set([...f.querySelectorAll('[name]')].map(x => x.name))].map(id => D.tasks.find(t => t.id === id)).filter(Boolean);
+  f.querySelector('.pri').disabled = true;
+  run(() => Promise.all(list.map(t => {
+    const by = v.getAll(t.id);
+    return Store.setTask(t.id, by.length ? { status: 'done', done_by: by, points: worth(t), closed_on: d, closed_at: at } : { status: 'skipped', closed_on: d, closed_at: at }, 'open');
+  }))).then(() => { if ($('dlg').open && $('uf')) catchup(); });
+}
+
 const markDone = (t, by) => run(async () => {
-  const won = await Store.setTask(t.id, { status: 'done', done_by: by, points: worth(t), closed_on: today(), closed_at: new Date().toISOString() }, 'open');
+  // A daily chore ticked off late still counts for the day it was due.
+  const past = t.due < today() && chore(t).freq === 'days';
+  const won = await Store.setTask(t.id, { status: 'done', done_by: by, points: worth(t), closed_on: past ? t.due : today(), closed_at: (past ? new Date(t.due + 'T20:00:00') : new Date()).toISOString() }, 'open');
   won ? toast(`${chore(t).name}: ${say(by)}`, t.id) : toast('Someone already marked that one.');
 });
 const skip = t => Store.setTask(t.id, { status: 'skipped', closed_on: today(), closed_at: new Date().toISOString() }, 'open');
@@ -278,8 +300,9 @@ const acts = {
     const t = D.tasks.find(t => t.id === id), n = Number(el.dataset.n); shut();
     run(async () => { await Store.setTask(id, { status: 'missed', points: n ? -n : 0, closed_on: today(), closed_at: new Date().toISOString() }, 'open') ? toast(`${chore(t).name} never happened.${n ? ` ${say(L.team(t))}: ${pts(-n)}${t.helpers?.length ? ' each' : ''}.` : ''}`, id) : toast('Someone already changed that one.'); });
   },
-  skiplate() { const n = open().filter(t => t.due < today()); sheet(`<h2>Skip ${n.length} past-due chores?</h2><p>Nobody gains or loses points. You can undo any of them by scrolling up on the schedule.</p><div class="acts"><button data-a="shut">Cancel</button>${b('skiplateyes', '', 'Skip them', 'pri')}</div>`); },
-  skiplateyes() { const n = open().filter(t => t.due < today()); shut(); run(() => Promise.all(n.map(skip))); },
+  skiplate() { const n = open().filter(t => t.due < today() && !backlog().includes(t)); sheet(`<h2>Skip ${n.length} past-due chores?</h2><p>Nobody gains or loses points. You can undo any of them by scrolling up on the schedule.</p><div class="acts"><button data-a="shut">Cancel</button>${b('skiplateyes', '', 'Skip them', 'pri')}</div>`); },
+  skiplateyes() { const n = open().filter(t => t.due < today() && !backlog().includes(t)); shut(); run(() => Promise.all(n.map(skip))); },
+  catchup() { catchup(); },
   popup() { K = { i: 0 }; kiosk(); },
   k(v) { const [key, val] = v.split('='); kset({ [key]: val }); },
   kback() { if (K.i) { K.i--; kiosk(); } else shut(); },
@@ -306,6 +329,7 @@ document.addEventListener('change', e => { if (e.target.name === 'win') { win = 
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'cf') return saveChore(f);
+  if (f.id === 'uf') return saveDay(f);
   if (f.id === 'wf') return saveTeam(f);
   if (f.id === 'df') { const by = new FormData(f).getAll('by'); if (!by.length) return toast('Pick who did it.'); shut(); return markDone(D.tasks.find(t => t.id === f.dataset.id), by); }
   if (f.id === 'kf') {
