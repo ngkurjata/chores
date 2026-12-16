@@ -73,7 +73,7 @@ const views = {
       const label = t.who ? `Change who does ${c.name}, ${day(t.due)}. Now ${t.who}` : tap === 'claim' ? `Sign up for ${c.name}, ${day(t.due)}` : `Assign ${c.name}, ${day(t.due)}`;
       return row(t, (t.due < T ? `<span class="late">${day(t.due)}</span> · ` : '') + `${who} · ${pts(worth(t))}`, main, t.who === me ? 'mine' : '', tap && b(tap, t.id, av(t.who), 'face', `aria-label="${esc(label)}"`));
     };
-    const next = [...o, ...off].filter(t => t.due >= T && (allDays || t.due <= end)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : chore(a).sort - chore(b).sort);
+    const next = [...o, ...off].filter(t => t.due >= T && (allDays || t.due <= end)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : (a.status === 'skipped') - (b.status === 'skipped') || chore(a).sort - chore(b).sort);
     const pastLine = t => t.status === 'done' ? row(t, `${esc(t.done_by.join(' and '))} · ${pts(t.points)}`, b('undo', t.id, 'Undo', 'link'), 'done')
       : row(t, t.status === 'skipped' ? 'Not needed' : `<span class="late">Never happened</span>${t.who ? ' · ' + esc(t.who) + (t.points ? ' · ' + pts(t.points) : '') : ''}`, isAdmin() ? b('undo', t.id, 'Undo', 'link') : '', 'off', t.status === 'skipped' || !t.who ? '<span class="av none">–</span>' : '');
     let h = `<section id="past"><p class="mut">${past.length ? 'The last two weeks' : 'Finished chores will show up here.'}</p>${group(past, when, d => d === T ? 'Earlier today' : day(d), pastLine)}</section><section id="now">`;
