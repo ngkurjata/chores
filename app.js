@@ -4,7 +4,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 const today = () => L.iso(new Date());
-let D = { people: [], chores: [], tasks: [] }, me = ls.get('choresMe'), tab = 'today', twoWeeks = false, win = 28, undoId = null, toastT, busy = false;
+let D = { people: [], chores: [], tasks: [] }, me = ls.get('choresMe'), tab = 'schedule', allDays = false, jump = true, win = 28, undoId = null, toastT, busy = false;
 
 const chore = t => D.chores.find(c => c.id === t.chore_id);
 const names = () => D.people.map(p => p.name);
@@ -32,60 +32,47 @@ async function run(fn) {
   try { await fn(); await refresh(); } catch (e) { console.error(e); toast("That didn't save. Check your connection and try again."); try { await refresh(); } catch (x) {} }
   busy = false;
 }
-function toast(msg, undo) {
+function toast(msg, undo, more) {
   undoId = undo || null; clearTimeout(toastT);
-  $('toast').innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button data-a="undo">Undo</button>' : ''); $('toast').hidden = false;
-  toastT = setTimeout(() => $('toast').hidden = true, 6000);
+  $('toast').innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button data-a="undo">Undo</button>' : '') + (more || ''); $('toast').hidden = false;
+  toastT = setTimeout(() => $('toast').hidden = true, 7000);
 }
 const sheet = h => { $('dlg').innerHTML = h; if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; };
-const shut = () => $('dlg').close();
+const shut = () => { if ($('dlg').open) $('dlg').close(); };
 
 const row = (t, meta, btn, cls) => `<div class="row ${cls || ''}">${av(t.status === 'done' ? t.done_by[0] : t.who)}<div><b>${esc(chore(t).name)}</b><span class="mut">${meta}</span></div>${btn || ''}</div>`;
 const b = (a, id, text, cls, more) => `<button data-a="${a}" data-id="${esc(id)}" class="${cls || ''}" ${more || ''}>${text}</button>`;
 
 const views = {
-  today() {
-    const T = today(), o = open(), late = o.filter(t => t.due < T), now = o.filter(t => t.due === T).sort((a, b) => (b.who === me) - (a.who === me));
-    const soon = o.filter(t => t.who === me && t.due > T && t.due <= L.addDays(T, 7)), done = D.tasks.filter(t => t.status === 'done' && t.closed_on === T && chore(t));
-    const acts = t => (isAdmin() ? b('more', t.id, '•••', 'link', `aria-label="Assign or skip ${esc(chore(t).name)}"`) : '') + b('done', t.id, 'Done', t.who === me ? 'pri' : '');
-    const line = t => (t.who ? esc(t.who) : 'Nobody yet') + ' · ' + pts(chore(t).points);
-    let h = '';
-    if (late.length) h += `<h2 class="late">Past due</h2>` + late.map(t => row(t, `<span class="late">${day(t.due)}</span> · ${line(t)}`, acts(t))).join('') + (isAdmin() && late.length > 1 ? b('skiplate', '', `Skip all ${late.length} past due`, 'link') : '');
-    h += '<h2>To do today</h2>' + (now.map(t => row(t, line(t), acts(t))).join('') || `<p class="mut">Nothing left for today.</p>`);
-    if (D.chores.some(c => c.active && c.freq === 'ondemand')) h += b('popup', '', 'Something just came up (like snow)', 'wide');
-    if (soon.length) h += '<h2>Yours this week</h2>' + soon.map(t => row(t, `${day(t.due)} · ${pts(chore(t).points)}`, b('done', t.id, 'Done early'))).join('');
-    if (done.length) h += '<h2>Done today</h2>' + done.map(t => row(t, `${esc(t.done_by.join(' and '))} · ${pts(t.points)}`, b('undo', t.id, 'Undo', 'link'), 'done')).join('');
-    return h;
-  },
-  signup() {
-    const T = today(), to = L.addDays(T, twoWeeks ? 13 : 7), list = open().filter(t => t.due <= to && t.how !== 'default' && (t.due > T || (chore(t).freq === 'ondemand' && !t.who)));
-    let h = '<p class="mut" style="margin-top:16px">Pick your chores before someone picks for you. Sign-up closes the night before.</p>', last = '';
-    for (const t of list) {
-      const c = chore(t), wk = c.freq === 'days', d = DAYS[L.dow(t.due)];
-      if (t.due !== last) { h += `<h2>${day(t.due)}</h2>`; last = t.due; }
-      const btn = t.who === me ? (wk ? b(t.how === 'repeat' ? 'norepeat' : 'repeat', t.id, t.how === 'repeat' ? `Stop every ${d}` : `Every ${d}?`, 'link') : '') + (t.due > T && t.how !== 'admin' ? b('drop', t.id, 'Drop') : '')
-        : L.canSignUp(t, c, me, T) ? b('claim', t.id, "I'll do it", 'pri') : '';
-      h += row(t, (t.who ? (t.who === me ? 'You' : esc(t.who)) + (t.how === 'repeat' ? `, every ${d}` : t.how === 'admin' ? ', assigned' : '') : c.who.length ? esc(whoText(c)) : 'Open') + ' · ' + pts(c.points), btn);
-    }
-    return h + (list.length ? '' : '<p>Nothing to sign up for.</p>') + (twoWeeks ? '' : b('twoweeks', '', 'Show the week after', 'wide'));
+  // Finished chores sit above #now, what's next sits below it. The page opens at #now.
+  schedule() {
+    const T = today(), tm = L.addDays(T, 1), o = open(), late = o.filter(t => t.due < T), end = L.addDays(T, 7);
+    const past = D.tasks.filter(t => t.status !== 'open' && chore(t) && t.closed_on >= L.addDays(T, -13)).sort((a, b) => a.closed_on < b.closed_on ? -1 : a.closed_on > b.closed_on ? 1 : a.closed_at < b.closed_at ? -1 : 1);
+    const group = (list, key, draw) => { let last = '', h = ''; for (const t of list) { if (t[key] !== last) h += `<h2>${day(last = t[key])}</h2>`; h += draw(t); } return h; };
+    const line = t => {
+      const c = chore(t), wk = c.freq === 'days' && t.how === 'repeat' ? `, every ${DAYS[L.dow(t.due)]}` : '';
+      const who = t.who ? (t.who === me ? 'You' : esc(t.who)) + wk : c.who.length ? esc(whoText(c)) : t.due > T ? 'Open' : 'Nobody yet';
+      const can = L.canSignUp(t, c, me, T);
+      const main = can ? b('claim', t.id, "I'll do it", t.due > T ? '' : 'pri') : t.due <= T ? b('done', t.id, 'Done', t.who === me ? 'pri' : '') : '';
+      const more = isAdmin() || t.who === me || (can && t.due <= T) ? b('more', t.id, '•••', 'link', `aria-label="More for ${esc(c.name)}, ${day(t.due)}"`) : '';
+      return row(t, (t.due < T ? `<span class="late">${day(t.due)}</span> · ` : '') + `${who} · ${pts(c.points)}`, main + more);
+    };
+    const free = o.filter(t => !t.who && t.due >= T && t.due <= tm).length, next = o.filter(t => t.due >= T && (allDays || t.due <= end));
+    let h = `<section id="past"><p class="mut">${past.length ? 'Finished in the last two weeks' : 'Finished chores will show up here.'}</p>${group(past, 'closed_on', t => row(t, (t.status === 'skipped' ? 'Skipped' : `${esc(t.done_by.join(' and '))} · ${pts(t.points)}`), b('undo', t.id, 'Undo', 'link'), 'done'))}</section><section id="now">`;
+    if (past.length) h += b('up', '', `↑ ${past.length} finished`, 'link');
+    if (isAdmin() && free) h += `<div class="row"><div><b>${free} need${free === 1 ? 's' : ''} someone by tomorrow</b></div>${b('suggest', '', 'Assign')}</div>`;
+    if (late.length) h += '<h2 class="late">Past due</h2>' + late.map(line).join('') + (isAdmin() && late.length > 1 ? b('skiplate', '', `Skip all ${late.length} past due`, 'link') : '');
+    const now = next.filter(t => t.due === T);
+    h += '<h2>Today</h2>' + (now.map(line).join('') || '<p class="mut">Nothing left for today.</p>');
+    if (D.chores.some(c => c.active && c.freq === 'ondemand')) h += b('popup', '', 'Something just came up (like snow)', 'link');
+    h += group(next.filter(t => t.due > T), 'due', line);
+    return h + (allDays ? '' : b('alldays', '', 'Show later chores', 'wide')) + '</section>';
   },
   scores() {
     const tot = L.totals(names(), D.chores, D.tasks, today(), win), sum = names().reduce((s, p) => s + tot[p].done, 0), max = Math.max(1, ...names().map(p => tot[p].done + tot[p].coming));
-    const hist = D.tasks.filter(t => t.status !== 'open' && chore(t)).sort((a, b) => a.closed_at < b.closed_at ? 1 : -1).slice(0, 25);
     return `<div class="seg" role="radiogroup" aria-label="Period" style="margin-top:18px">${[[7, 'Last 7 days'], [28, 'Last 4 weeks']].map(([n, l]) => `<label><input type="radio" name="win" value="${n}" ${win === n ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`
       + names().sort((a, b) => tot[b].done - tot[a].done).map(p => { const x = tot[p]; return `<div class="row">${av(p)}<div><b>${esc(p)}: ${pts(x.done)}${sum ? ` (${Math.round(x.done / sum * 100)}%)` : ''}</b><div class="bar"><i style="width:${x.done / max * 100}%;background:${color(p)}"></i><i style="width:${x.coming / max * 100}%;background:${color(p)}"></i></div><span class="mut">${x.count} chore${x.count === 1 ? '' : 's'} done · ${pts(x.coming)} coming up${x.late ? ` · <span class="late">${x.late} past due</span>` : ''}</span></div></div>`; }).join('')
-      + '<p class="mut">Solid is done. Faded is what they have coming up in the next 7 days.</p><h2>Recent</h2>'
-      + (hist.map(t => row(t, `${day(t.closed_on)} · ${t.status === 'skipped' ? 'Skipped' : esc(t.done_by.join(' and ')) + ' · ' + pts(t.points)}`, b('undo', t.id, 'Undo', 'link'))).join('') || '<p class="mut">Finished chores will show up here.</p>');
-  },
-  assign() {
-    const T = today(), tm = L.addDays(T, 1), free = open().filter(t => !t.who && t.due >= T), now = free.filter(t => t.due <= tm), later = free.filter(t => t.due > tm && t.due <= L.addDays(T, 13));
-    const sug = Object.fromEntries(L.fill(now, names(), D.chores, D.tasks, T).map(s => [s.id, s.who]));
-    const why = L.rank({ id: '', who: [] }, names(), D.chores, D.tasks, T);
-    let h = '<h2>Needs someone by tomorrow</h2>';
-    h += now.length ? '<p class="mut">Suggestions go to whoever has the fewest points, up to two chores a day each. Change any you like.</p>' + now.map(t => `<div class="row"><div><b>${esc(chore(t).name)}</b><span class="mut">${day(t.due)} · ${pts(chore(t).points)}</span></div><select data-sug="${t.id}" aria-label="Who does ${esc(chore(t).name)}, ${day(t.due)}" style="width:auto;flex:none"><option value="">Leave open</option>${names().filter(p => !chore(t).who.length || chore(t).who.includes(p)).map(p => `<option ${sug[t.id] === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>`).join('') + b('assignall', '', 'Assign these', 'pri wide') : '<p class="mut">Everything through tomorrow has someone.</p>';
-    h += '<h2>Whose turn is it?</h2><p class="mut">Last 4 weeks plus the next 7 days. First in line is at the top.</p>' + why.map((r, i) => `<div class="row">${av(r.p)}<div><b>${i + 1}. ${esc(r.p)}</b><span class="mut">${pts(r.done)} done · ${num(r.coming)} coming up</span></div></div>`).join('');
-    if (later.length) h += '<h2>Still open for sign-up</h2>' + later.map(t => row(t, `${day(t.due)} · ${pts(chore(t).points)}`, b('more', t.id, 'Assign'))).join('');
-    return h;
+      + '<p class="mut">Solid is done. Faded is what they have coming up in the next 7 days.</p>';
   },
   chores() {
     return b('edit', '', 'Add a chore', 'pri wide') + '<div style="height:8px"></div>' + D.chores.filter(c => c.active).map(c => `<div class="row"><div><b>${esc(c.name)}</b><span class="mut">${esc(freqText(c))} · ${pts(c.points)} · ${esc(whoText(c))}</span></div>${b('edit', c.id, 'Edit')}</div>`).join('');
@@ -94,16 +81,16 @@ const views = {
 
 function render() {
   if (!me) { $('nav').hidden = $('me').hidden = true; $('title').textContent = 'Who are you?'; $('sub').textContent = 'This phone will remember.'; $('main').innerHTML = names().map(p => b('iam', p, esc(p), 'wide')).join(''); return; }
-  const T = today(), o = open(), mine = o.filter(t => t.who === me && t.due <= T).length, free = o.filter(t => !t.who && t.due >= T && t.due <= L.addDays(T, 1)).length;
-  if (!isAdmin() && (tab === 'assign' || tab === 'chores')) tab = 'today';
-  $('title').textContent = { today: new Date().toLocaleDateString('en-CA', { weekday: 'long' }), signup: 'Sign up', scores: 'Who did what', assign: 'Assign', chores: 'Chore list' }[tab];
+  const mine = open().filter(t => t.who === me && t.due <= today()).length;
+  if (!isAdmin() && tab === 'chores') tab = 'schedule';
+  $('title').textContent = { schedule: new Date().toLocaleDateString('en-CA', { weekday: 'long' }), scores: 'Who did what', chores: 'Chore list' }[tab];
   $('sub').textContent = mine ? `${mine} for you to do` : "You're all caught up";
   $('me').hidden = $('nav').hidden = false; $('me').innerHTML = av(me) + esc(me);
-  $('tabs').innerHTML = [['today', 'Today'], ['signup', 'Sign up'], ['scores', 'Scores'], ...(isAdmin() ? [['assign', 'Assign' + (free ? `<span class="n">${free}</span>` : '')], ['chores', 'Chores']] : [])].map(([k, l]) => `<button data-a="tab" data-id="${k}" ${k === tab ? 'aria-current="page"' : ''}>${l}</button>`).join('');
-  // Keep any names an admin has picked but not saved yet when another phone causes a redraw.
-  const picks = tab === 'assign' ? [...document.querySelectorAll('[data-sug][data-touched]')].map(s => [s.dataset.sug, s.value]) : [];
+  $('tabs').innerHTML = [['schedule', 'Schedule'], ['scores', 'Scores'], ...(isAdmin() ? [['chores', 'Chores']] : [])].map(([k, l]) => `<button data-a="tab" data-id="${k}" ${k === tab ? 'aria-current="page"' : ''}>${l}</button>`).join('');
+  // Hold the list still on redraw, even when a finished chore moves up into the section above.
+  const was = $('now') && !jump ? $('now').getBoundingClientRect().top : null;
   $('main').innerHTML = views[tab]();
-  for (const [id, v] of picks) { const s = document.querySelector(`[data-sug="${id}"]`); if (s) { s.value = v; s.dataset.touched = 1; } }
+  if ($('now')) { scrollBy(0, $('now').getBoundingClientRect().top - (was ?? document.querySelector('header').offsetHeight)); jump = false; }
 }
 
 const markDone = (t, by) => run(async () => {
@@ -157,12 +144,12 @@ async function saveChore(f) {
 }
 
 const acts = {
-  tab(id) { tab = id; render(); scrollTo(0, 0); },
-  iam(p) { me = p; ls.set('choresMe', p); if ($('dlg').open) shut(); render(); },
+  tab(id) { tab = id; jump = true; render(); if (id !== 'schedule') scrollTo(0, 0); },
+  iam(p) { me = p; jump = true; ls.set('choresMe', p); if ($('dlg').open) shut(); render(); },
   whoami() { sheet('<h2>Who is using this phone?</h2>' + names().map(p => b('iam', p, esc(p), 'wide' + (p === me ? ' pri' : ''))).join('') + b('shut', '', 'Cancel', 'link wide')); },
-  shut, twoweeks() { twoWeeks = true; render(); },
+  shut, alldays() { allDays = true; render(); }, up() { scrollBy({ top: -innerHeight * .7, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); },
   done(id) {
-    const t = D.tasks.find(t => t.id === id); if (!t) return;
+    const t = D.tasks.find(t => t.id === id); if (!t) return; shut();
     if (t.who === me) return markDone(t, [me]);
     sheet(`<form id="df" data-id="${id}"><h2>Who did it?</h2><p>${esc(chore(t).name)}, ${pts(chore(t).points)}. If you pick two, they split the points.</p>${checks('by', names().map(p => [p, p]), v => v === me)}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Mark done</button></div></form>`);
   },
@@ -170,20 +157,33 @@ const acts = {
     id = id || undoId; $('toast').hidden = true;
     run(async () => { await Store.delTasks(D.tasks.filter(t => t.slot === 'after:' + id && t.status === 'open').map(t => t.id)); await Store.setTask(id, { status: 'open', done_by: [], points: null, closed_on: null, closed_at: null }); });
   },
-  claim(id) { run(async () => { if (!await Store.setTask(id, { who: me, how: 'signup' }, 'unclaimed')) toast('Someone just took that one.'); }); },
-  drop(id) { run(() => Store.setTask(id, { who: null, how: null }, 'open')); },
-  repeat(id) { standing(id, true); }, norepeat(id) { standing(id, false); },
+  claim(id) {
+    const t = D.tasks.find(t => t.id === id), c = chore(t), d = DAYS[L.dow(t.due)];
+    run(async () => { await Store.setTask(id, { who: me, how: 'signup' }, 'unclaimed') ? toast(`${c.name} is yours.`, null, c.freq === 'days' ? b('repeat', id, `Make it every ${d}`) : '') : toast('Someone just took that one.'); });
+  },
+  drop(id) { shut(); run(() => Store.setTask(id, { who: null, how: null }, 'open')); },
+  repeat(id) { $('toast').hidden = true; shut(); standing(id, true); }, norepeat(id) { shut(); standing(id, false); },
   more(id) {
-    const t = D.tasks.find(t => t.id === id), c = chore(t), r = L.rank(c, names(), D.chores, D.tasks, today());
-    sheet(`<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)} · ${pts(c.points)}${t.who ? ' · now ' + esc(t.who) : ''}. Suggested order, fewest points first:</p>` + r.map((x, i) => `<div class="row">${av(x.p)}<div><b>${i + 1}. ${esc(x.p)}</b><span class="mut">${pts(x.done)} done · ${num(x.coming)} coming up · ${x.last ? 'last did this ' + day(x.last).toLowerCase().replace(/\b[a-z]/g, m => m.toUpperCase()) : "hasn't done this lately"}</span></div><button data-a="give" data-id="${id}" data-p="${esc(x.p)}" class="${i ? '' : 'pri'}" ${t.who === x.p ? 'disabled' : ''}>Assign</button></div>`).join('') + `<div class="acts">${b('skip', id, 'Skip it this time')}<button data-a="shut" style="flex:1">Cancel</button></div>`);
+    const t = D.tasks.find(t => t.id === id), c = chore(t), T = today(), d = DAYS[L.dow(t.due)], mine = t.who === me;
+    const own = [b('done', id, t.due > T ? 'Done early' : 'Done', mine ? 'pri' : '')];
+    if (mine && c.freq === 'days' && t.due > T) own.push(b(t.how === 'repeat' ? 'norepeat' : 'repeat', id, t.how === 'repeat' ? `Stop every ${d}` : `Make it every ${d}`));
+    if (mine && t.due > T && (t.how === 'signup' || t.how === 'repeat')) own.push(b('drop', id, "I can't do it"));
+    if (isAdmin()) own.push(b('skip', id, 'Skip it'));
+    const r = isAdmin() ? L.rank(c, names(), D.chores, D.tasks, T) : [];
+    sheet(`<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)} · ${pts(c.points)} · ${t.who ? esc(t.who) : 'Nobody yet'}</p><div class="opts">${own.join('')}</div>`
+      + (r.length ? '<h3>Assign to</h3><p class="mut">Fewest points first.</p>' + r.map((x, i) => `<div class="row">${av(x.p)}<div><b>${i + 1}. ${esc(x.p)}</b><span class="mut">${pts(x.done)} done · ${num(x.coming)} coming up</span></div><button data-a="give" data-id="${id}" data-p="${esc(x.p)}" ${t.who === x.p ? 'disabled' : ''}>${t.who === x.p ? 'Has it' : 'Assign'}</button></div>`).join('') : '') + b('shut', '', 'Close', 'wide'));
+  },
+  suggest() {
+    const T = today(), tm = L.addDays(T, 1), now = open().filter(t => !t.who && t.due >= T && t.due <= tm), sug = Object.fromEntries(L.fill(now, names(), D.chores, D.tasks, T).map(s => [s.id, s.who]));
+    sheet('<h2>Needs someone by tomorrow</h2><p class="mut">Suggestions go to whoever has the fewest points, up to two chores a day each. Change any you like.</p>' + now.map(t => `<div class="row"><div><b>${esc(chore(t).name)}</b><span class="mut">${day(t.due)} · ${pts(chore(t).points)}</span></div><select data-sug="${t.id}" aria-label="Who does ${esc(chore(t).name)}, ${day(t.due)}" style="width:auto;flex:none"><option value="">Leave open</option>${names().filter(p => !chore(t).who.length || chore(t).who.includes(p)).map(p => `<option ${sug[t.id] === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>`).join('') + `<div class="acts"><button data-a="shut">Cancel</button>${b('assignall', '', 'Assign these', 'pri')}</div>`);
   },
   give(id, el) { const p = el.dataset.p; shut(); run(async () => { await Store.setTask(id, { who: p, how: 'admin' }, 'open'); toast('Assigned to ' + p + '.'); }); },
   skip(id) { const t = D.tasks.find(t => t.id === id); shut(); run(async () => { await skip(t); toast(chore(t).name + ' skipped.', id); }); },
-  skiplate() { const n = open().filter(t => t.due < today()); sheet(`<h2>Skip ${n.length} past-due chores?</h2><p>Nobody gets points for them. You can undo any of them under Scores.</p><div class="acts"><button data-a="shut">Cancel</button>${b('skiplateyes', '', 'Skip them', 'pri')}</div>`); },
+  skiplate() { const n = open().filter(t => t.due < today()); sheet(`<h2>Skip ${n.length} past-due chores?</h2><p>Nobody gets points for them. You can undo any of them by scrolling up on the schedule.</p><div class="acts"><button data-a="shut">Cancel</button>${b('skiplateyes', '', 'Skip them', 'pri')}</div>`); },
   skiplateyes() { const n = open().filter(t => t.due < today()); shut(); run(() => Promise.all(n.map(skip))); },
   assignall() {
     const s = [...document.querySelectorAll('[data-sug]')].filter(x => x.value).map(x => [x.dataset.sug, x.value]);
-    run(async () => { const r = await Promise.all(s.map(([id, p]) => Store.setTask(id, { who: p, how: 'admin' }, 'unclaimed'))), n = r.filter(Boolean).length; toast(`${n} assigned.` + (n < r.length ? ` ${r.length - n} had already been taken.` : '')); });
+    shut(); run(async () => { const r = await Promise.all(s.map(([id, p]) => Store.setTask(id, { who: p, how: 'admin' }, 'unclaimed'))), n = r.filter(Boolean).length; toast(`${n} assigned.` + (n < r.length ? ` ${r.length - n} had already been taken.` : '')); });
   },
   popup() { sheet('<h2>What needs doing?</h2>' + D.chores.filter(c => c.active && c.freq === 'ondemand').map(c => b('post', c.id, `${esc(c.name)} · ${pts(c.points)}`, 'wide')).join('') + b('shut', '', 'Cancel', 'link wide')); },
   post(id) { const c = D.chores.find(c => c.id === id), due = today(); shut(); run(async () => { await Store.addTasks([{ chore_id: id, slot: 'x' + Date.now(), due, ...L.owner(c, due) }]); toast(c.name + ' is on the list.'); }); },
@@ -206,7 +206,7 @@ function standing(id, on) {
 }
 
 document.addEventListener('click', e => { const x = e.target.closest('[data-a]'); if (x) acts[x.dataset.a](x.dataset.id, x); else if (e.target === $('dlg')) shut(); });
-document.addEventListener('change', e => { if (e.target.name === 'win') { win = +e.target.value; render(); } if (e.target.dataset.sug) e.target.dataset.touched = 1; });
+document.addEventListener('change', e => { if (e.target.name === 'win') { win = +e.target.value; render(); } });
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'cf') return saveChore(f);
@@ -225,7 +225,7 @@ async function start() {
 }
 let seen = today();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && D.people.length && !busy) refresh().catch(() => {}); });
-setInterval(() => { if (seen !== today() && D.people.length) { seen = today(); refresh().catch(() => {}); } }, 60000);
+setInterval(() => { if (seen !== today() && D.people.length) { seen = today(); jump = true; refresh().catch(() => {}); } }, 60000);
 (async () => {
   try { (await Store.init()) ? await start() : login(); }
   catch (e) { console.error(e); $('sub').textContent = "Can't connect right now"; $('main').innerHTML = '<p>Check your internet, then try again.</p><button class="pri wide" onclick="location.reload()">Try again</button>'; }

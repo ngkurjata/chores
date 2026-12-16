@@ -11,12 +11,13 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
-header{background:var(--band);color:#fff}
-header>div{max-width:620px;margin:auto;padding:18px 16px 16px;display:flex;gap:12px;align-items:center}
-h1{font-size:30px;line-height:1.05;margin:0;letter-spacing:-.02em}header p{margin:5px 0 0;font-size:15px}
+html{overflow-anchor:none}header{background:var(--band);color:#fff;position:sticky;top:0;z-index:4}
+header>div{max-width:620px;margin:auto;padding:12px 16px;display:flex;gap:12px;align-items:center}
+h1{font-size:26px;line-height:1.05;margin:0;letter-spacing:-.02em}header p{margin:5px 0 0;font-size:15px}
 h2{font-size:18px;margin:26px 0 4px}h2.late{color:var(--late)}
 main{max-width:620px;margin:auto;padding:0 16px 110px}
-p{margin:8px 0}.mut{color:var(--mut);font-size:14px}.late{color:var(--late)}
+p{margin:8px 0}.mut{color:var(--mut);font-size:14px}#now{min-height:calc(100dvh - 150px)}#past{padding-top:4px}h3{font-size:16px;margin:20px 0 0}.opts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.late{color:var(--late)}
 button,select,input{font:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:6px 13px}
 button{cursor:pointer;font-weight:600;font-size:15px}input,select{font-size:16px;width:100%}
 button.pri{background:var(--band);border-color:var(--band);color:#fff}button.link{border:0;background:none;color:var(--acc);padding:6px}
@@ -54,6 +55,6 @@ form .f-days,form .f-int{display:none}form:has([name=freq][value=days]:checked) 
 <div id="toast" role="status" hidden></div>
 <!--SCRIPTS-->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="logic.js"></script><script src="store.js"></script><script src="app.js"></script>
+<script src="logic.js?v=2"></script><script src="store.js?v=2"></script><script src="app.js?v=2"></script>
 <!--/SCRIPTS-->
 </body></html>
