@@ -28,7 +28,7 @@ button.wide{width:100%;margin-top:12px}button:disabled{opacity:.5}
 .row{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);min-height:62px}
 .row>div{flex:1}.row b{display:block;line-height:1.3;font-weight:600}.row span.mut{display:block}.row button{flex:none}
 .row.mine{background:light-dark(#eceef3,#272a35);margin:0 -10px;padding-left:10px;padding-right:10px}
-.row.done>.av,.row.done>div{opacity:.55}#past h2{color:var(--mut);font-weight:600}
+.row.done>.av,.row.done>div,.row.off>.av,.row.off>div{opacity:.55}#past h2{color:var(--mut);font-weight:600}
 #jump{position:fixed;left:50%;transform:translateX(-50%);bottom:74px;z-index:4;background:var(--band);color:#fff;border:0;border-radius:99px;padding:6px 20px;box-shadow:0 3px 14px #0005}
 .row.done b{text-decoration:line-through;color:var(--mut)}
 .av{width:34px;height:34px;border-radius:50%;display:inline-grid;place-items:center;color:#fff;font-weight:700;font-size:15px;flex:none}
@@ -63,6 +63,6 @@ form .f-days,form .f-int{display:none}form:has([name=freq][value=days]:checked) 
 <div id="toast" role="status" hidden></div>
 <!--SCRIPTS-->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="logic.js?v=16"></script><script src="store.js?v=16"></script><script src="app.js?v=16"></script>
+<script src="logic.js?v=17"></script><script src="store.js?v=17"></script><script src="app.js?v=17"></script>
 <!--/SCRIPTS-->
 </body></html>

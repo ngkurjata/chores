@@ -15,7 +15,7 @@ const isAdmin = () => !!D.people.find(p => p.name === me && p.admin);
 const color = p => 'var(--p' + Math.max(0, names().indexOf(p)) % 4 + ')';
 const av = p => p ? `<span class="av" style="background:${color(p)}" title="${esc(p)}">${esc(p[0])}</span>` : '<span class="av none" title="Nobody yet">?</span>';
 const num = n => String(Math.round(n * 10) / 10);
-const pts = n => num(n) + (n === 1 ? ' pt' : ' pts');
+const pts = n => num(n).replace('-', '−') + (Math.abs(n) === 1 ? ' pt' : ' pts');
 const day = s => { const n = Math.round((L.toDate(s) - L.toDate(today())) / 864e5); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : L.toDate(s).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' }); };
 const freqText = c => c.freq === 'ondemand' ? 'When needed' : c.freq === 'interval' ? 'Every ' + (c.every_days === 1 ? 'day' : c.every_days % 30 === 0 ? (c.every_days / 30 === 1 ? 'month' : c.every_days / 30 + ' months') : c.every_days % 7 === 0 ? (c.every_days === 7 ? 'week' : c.every_days / 7 + ' weeks') : c.every_days + ' days')
   : c.days.length === 7 ? 'Every day' : c.days.slice().sort().map(d => DAYS[d]).join(', ');
@@ -54,9 +54,13 @@ const views = {
   // Finished chores sit above #now, what's next sits below it. The page opens at #now.
   schedule() {
     const T = today(), o = open(), late = o.filter(t => t.due < T), end = L.addDays(T, 7);
-    const past = D.tasks.filter(t => t.status !== 'open' && chore(t) && t.closed_on >= L.addDays(T, -13)).sort((a, b) => a.closed_on < b.closed_on ? -1 : a.closed_on > b.closed_on ? 1 : a.closed_at < b.closed_at ? -1 : 1);
-    const group = (list, key, draw, pre = '') => { let last = '', h = ''; for (const t of list) { if (t[key] !== last) { h += `<h2>${pre ? pre + day(t[key]).replace(/^(Today|Yesterday)$/, m => m.toLowerCase()) : day(t[key])}</h2>`; last = t[key]; } h += draw(t); } return h; };
+    // Done chores sit on the day they were done. Missed and not-needed ones stay on the day they were due.
+    const when = t => t.status === 'done' ? t.closed_on : t.due;
+    const past = D.tasks.filter(t => chore(t) && when(t) >= L.addDays(T, -13) && (t.status === 'done' || t.status === 'missed' || (t.status === 'skipped' && t.due < T))).sort((a, b) => when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : a.closed_at < b.closed_at ? -1 : 1);
+    const off = D.tasks.filter(t => { const c = chore(t); return c && t.status === 'skipped' && t.due >= T && (extra(t) || (c.active && (c.freq !== 'days' || c.days.includes(L.dow(t.due))))); });
+    const group = (list, key, title, draw) => { let last = '', h = ''; for (const t of list) { if (key(t) !== last) h += `<h2>${title(last = key(t))}</h2>`; h += draw(t); } return h; };
     const line = t => {
+      if (t.status === 'skipped') return row(t, 'Not needed', isAdmin() ? b('undo', t.id, 'Undo', 'link', `aria-label="${esc(chore(t).name)} is needed after all"`) : '', 'off', '<span class="av none">–</span>');
       const c = chore(t), wk = c.freq === 'days' && t.how === 'repeat' ? `, every ${DAYS[L.dow(t.due)]}` : '';
       const who = t.who ? (t.who === me ? 'You' : esc(t.who)) + wk : c.who.length ? esc(whoText(c)) : t.due > T ? 'Open' : 'Nobody yet';
       const can = L.canSignUp(t, c, me, T);
@@ -66,20 +70,22 @@ const views = {
       const label = t.who ? `Change who does ${c.name}, ${day(t.due)}. Now ${t.who}` : tap === 'claim' ? `Sign up for ${c.name}, ${day(t.due)}` : `Assign ${c.name}, ${day(t.due)}`;
       return row(t, (t.due < T ? `<span class="late">${day(t.due)}</span> · ` : '') + `${who} · ${pts(worth(t))}`, main, t.who === me ? 'mine' : '', tap && b(tap, t.id, av(t.who), 'face', `aria-label="${esc(label)}"`));
     };
-    const next = o.filter(t => t.due >= T && (allDays || t.due <= end));
-    let h = `<section id="past"><p class="mut">${past.length ? 'Finished in the last two weeks' : 'Finished chores will show up here.'}</p>${group(past, 'closed_on', t => row(t, (t.status === 'skipped' ? 'Skipped' : `${esc(t.done_by.join(' and '))} · ${pts(t.points)}`), b('undo', t.id, 'Undo', 'link'), 'done'), 'Finished ')}</section><section id="now">`;
+    const next = [...o, ...off].filter(t => t.due >= T && (allDays || t.due <= end)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : chore(a).sort - chore(b).sort);
+    const pastLine = t => t.status === 'done' ? row(t, `${esc(t.done_by.join(' and '))} · ${pts(t.points)}`, b('undo', t.id, 'Undo', 'link'), 'done')
+      : row(t, t.status === 'skipped' ? 'Not needed' : `<span class="late">Never happened</span>${t.who ? ' · ' + esc(t.who) + (t.points ? ' · ' + pts(t.points) : '') : ''}`, isAdmin() ? b('undo', t.id, 'Undo', 'link') : '', 'off', t.status === 'skipped' || !t.who ? '<span class="av none">–</span>' : '');
+    let h = `<section id="past"><p class="mut">${past.length ? 'The last two weeks' : 'Finished chores will show up here.'}</p>${group(past, when, d => d === T ? 'Earlier today' : day(d), pastLine)}</section><section id="now">`;
     if (past.length) h += b('up', '', "↑ Recently Completed", 'link');
-    if (late.length) h += '<h2 class="late">Past due</h2>' + late.map(line).join('') + (isAdmin() && late.length > 1 ? b('skiplate', '', `Skip all ${late.length} past due`, 'link') : '');
+    if (late.length) h += '<h2 class="late">Past due</h2>' + late.map(line).join('') + (isAdmin() && late.length > 1 ? b('skiplate', '', `Mark all ${late.length} not needed`, 'link') : '');
     const now = next.filter(t => t.due === T);
     h += '<h2>To do today</h2>' + (now.map(line).join('') || '<p class="mut">Nothing left for today.</p>');
     h += b('popup', '', 'Something just came up', 'cta');
-    h += group(next.filter(t => t.due > T), 'due', line);
+    h += group(next.filter(t => t.due > T), t => t.due, day, line);
     return h + (allDays ? '' : b('alldays', '', 'Show later chores', 'wide')) + '</section>';
   },
   scores() {
-    const tot = L.totals(names(), D.chores, D.tasks, today(), win), sum = names().reduce((s, p) => s + tot[p].done, 0), max = Math.max(1, ...names().map(p => tot[p].done + tot[p].coming));
+    const tot = L.totals(names(), D.chores, D.tasks, today(), win), sum = names().reduce((s, p) => s + Math.max(0, tot[p].done), 0), max = Math.max(1, ...names().map(p => tot[p].done + tot[p].coming));
     return `<div class="seg" role="radiogroup" aria-label="Period" style="margin-top:18px">${[[7, 'Last 7 days'], [28, 'Last 4 weeks']].map(([n, l]) => `<label><input type="radio" name="win" value="${n}" ${win === n ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`
-      + names().sort((a, b) => tot[b].done - tot[a].done).map(p => { const x = tot[p]; return `<div class="row">${av(p)}<div><b>${esc(p)}: ${pts(x.done)}${sum ? ` (${Math.round(x.done / sum * 100)}%)` : ''}</b><div class="bar"><i style="width:${x.done / max * 100}%;background:${color(p)}"></i><i style="width:${x.coming / max * 100}%;background:${color(p)}"></i></div><span class="mut">${x.count} chore${x.count === 1 ? '' : 's'} done · ${pts(x.coming)} coming up${x.late ? ` · <span class="late">${x.late} past due</span>` : ''}</span></div></div>`; }).join('')
+      + names().sort((a, b) => tot[b].done - tot[a].done).map(p => { const x = tot[p]; return `<div class="row">${av(p)}<div><b>${esc(p)}: ${pts(x.done)}${sum ? ` (${Math.round(Math.max(0, x.done) / sum * 100)}%)` : ''}</b><div class="bar"><i style="width:${Math.max(0, x.done) / max * 100}%;background:${color(p)}"></i><i style="width:${x.coming / max * 100}%;background:${color(p)}"></i></div><span class="mut">${x.count} chore${x.count === 1 ? '' : 's'} done · ${pts(x.coming)} coming up${x.late ? ` · <span class="late">${x.late} past due</span>` : ''}${x.missed ? ` · <span class="late">${x.missed} missed</span>` : ''}</span></div></div>`; }).join('')
       + '<p class="mut">Solid is done. Faded is what they have coming up in the next 7 days.</p>';
   },
   chores() {
@@ -220,7 +226,7 @@ const acts = {
   },
   undo(id) {
     id = id || undoId; $('toast').hidden = true;
-    run(async () => { await Store.delTasks(D.tasks.filter(t => t.slot === 'after:' + id && t.status === 'open').map(t => t.id)); await Store.setTask(id, { status: 'open', done_by: [], ...(D.tasks.some(t => t.id === id && extra(t)) ? {} : { points: null }), closed_on: null, closed_at: null }); });
+    run(async () => { await Store.delTasks(D.tasks.filter(t => t.slot === 'after:' + id && t.status === 'open').map(t => t.id)); await Store.setTask(id, { status: 'open', done_by: [], ...(D.tasks.some(t => t.id === id && extra(t) && t.status !== 'missed') ? {} : { points: null }), closed_on: null, closed_at: null }); });
   },
   claim(id) {
     const t = D.tasks.find(t => t.id === id), c = chore(t), d = DAYS[L.dow(t.due)];
@@ -233,15 +239,31 @@ const acts = {
     const own = [b('done', id, t.due > T ? 'Mark done early' : 'Mark done', mine ? 'pri' : '')];
     if (mine && c.freq === 'days' && !extra(t) && t.due > T) own.push(b(t.how === 'repeat' ? 'norepeat' : 'repeat', id, t.how === 'repeat' ? `Stop every ${d}` : `Make it every ${d}`));
     if (mine && t.due > T && (t.how === 'signup' || t.how === 'repeat')) own.push(b('drop', id, "I can't do it"));
-    if (isAdmin()) own.push(b('skip', id, 'Skip it'));
+    if (isAdmin() && t.due <= T) own.push(b('missed', id, 'Never happened'));
+    if (isAdmin()) own.push(b('skip', id, 'Not needed'));
     const r = isAdmin() ? L.rank(c, names(), D.chores, D.tasks, T, parents()) : [];
     const opts = `<div class="opts">${own.join('')}</div>`;
     const list = r.length ? `<h3>${t.who ? 'Give it to someone else' : 'Who should do it?'}</h3><p class="mut">Kids first, unless a parent is more than ${L.PARENT_LEAD} points behind.</p>` + r.map((x, i) => `<div class="row">${av(x.p)}<div><b>${i + 1}. ${esc(x.p)}</b><span class="mut">${pts(x.done)} done · ${num(x.coming)} coming up</span></div><button data-a="give" data-id="${id}" data-p="${esc(x.p)}" class="${!t.who && !i ? 'pri' : ''}" ${t.who === x.p ? 'disabled' : ''}>${t.who === x.p ? 'Has it' : 'Assign'}</button></div>`).join('') : '';
     sheet(`<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)} · ${pts(worth(t))} · ${t.who ? esc(t.who) : 'Nobody yet'}</p>` + (t.who ? opts + list : list + opts) + b('shut', '', 'Close', 'wide'));
   },
   give(id, el) { const p = el.dataset.p; shut(); run(async () => { await Store.setTask(id, { who: p, how: 'admin' }, 'open'); toast('Assigned to ' + p + '.'); }); },
-  skip(id) { const t = D.tasks.find(t => t.id === id); shut(); run(async () => { await skip(t); toast(chore(t).name + ' skipped.', id); }); },
-  skiplate() { const n = open().filter(t => t.due < today()); sheet(`<h2>Skip ${n.length} past-due chores?</h2><p>Nobody gets points for them. You can undo any of them by scrolling up on the schedule.</p><div class="acts"><button data-a="shut">Cancel</button>${b('skiplateyes', '', 'Skip them', 'pri')}</div>`); },
+  skip(id) {
+    const t = D.tasks.find(t => t.id === id), list = D.chores.filter(c => c.id === t.chore_id || (c.active && c.freq !== 'ondemand'));
+    sheet(`<form id="nf" data-id="${id}"><h2>Not needed</h2><p class="mut">For when a chore doesn't apply, like being away. It stays on the schedule, marked "Not needed", and nobody gains or loses points.</p>
+      <div class="two"><div style="flex:1"><label class="lbl" for="n1">From</label><input type="date" id="n1" name="from" required value="${t.due}"></div><div style="flex:1"><label class="lbl" for="n2">To</label><input type="date" id="n2" name="to" required value="${t.due}"></div></div>
+      <span class="lbl">Which chores</span>${checks('c', list.map(c => [c.id, c.name]), v => v === t.chore_id)}
+      <div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Mark not needed</button></div></form>`);
+  },
+  missed(id) {
+    const t = D.tasks.find(t => t.id === id), w = worth(t);
+    if (!t.who) return acts.missedyes(id, { dataset: { n: 0 } });
+    sheet(`<h2>Never happened</h2><p>${esc(chore(t).name)}, ${day(t.due).replace(/^[TY]/, m => m.toLowerCase())}. It was ${esc(t.who)}'s. Take points off?</p>` + Array.from({ length: w + 1 }, (_, n) => `<button class="big" data-a="missedyes" data-id="${id}" data-n="${n}"><span>${n ? 'Lose ' + pts(n) : 'No points off'}</span></button>`).join('') + b('shut', '', 'Cancel', 'link wide'));
+  },
+  missedyes(id, el) {
+    const t = D.tasks.find(t => t.id === id), n = Number(el.dataset.n); shut();
+    run(async () => { await Store.setTask(id, { status: 'missed', points: n ? -n : 0, closed_on: today(), closed_at: new Date().toISOString() }, 'open') ? toast(`${chore(t).name} never happened.${n ? ` ${t.who} loses ${pts(n)}.` : ''}`, id) : toast('Someone already changed that one.'); });
+  },
+  skiplate() { const n = open().filter(t => t.due < today()); sheet(`<h2>Mark ${n.length} past-due chores not needed?</h2><p>Nobody gains or loses points. You can undo any of them by scrolling up on the schedule.</p><div class="acts"><button data-a="shut">Cancel</button>${b('skiplateyes', '', 'Mark not needed', 'pri')}</div>`); },
   skiplateyes() { const n = open().filter(t => t.due < today()); shut(); run(() => Promise.all(n.map(skip))); },
   popup() { K = { i: 0 }; kiosk(); },
   k(v) { const [key, val] = v.split('='); kset({ [key]: val }); },
@@ -269,6 +291,7 @@ document.addEventListener('change', e => { if (e.target.name === 'win') { win = 
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'cf') return saveChore(f);
+  if (f.id === 'nf') return notNeeded(f);
   if (f.id === 'df') { const by = new FormData(f).getAll('by'); if (!by.length) return toast('Pick who did it.'); shut(); return markDone(D.tasks.find(t => t.id === f.dataset.id), by); }
   if (f.id === 'kf') {
     const v = new FormData(f), st = ksteps()[K.i];
@@ -283,6 +306,27 @@ document.addEventListener('submit', async e => {
 function login(msg) {
   $('title').textContent = 'Chores'; $('sub').textContent = 'Sign in once on this phone';
   $('main').innerHTML = `<form id="lf" class="login"><p>${esc(msg || 'Use the same family login as the dinner planner.')}</p><label class="lbl" for="em">Email</label><input id="em" name="email" type="email" autocomplete="username" required><label class="lbl" for="pw">Password</label><input id="pw" name="password" type="password" autocomplete="current-password" required><p id="lerr" class="late" role="alert"></p><button class="pri wide">Sign in</button></form>`;
+}
+// Mark chores not needed across a range of dates, including days the schedule hasn't reached yet.
+async function notNeeded(f) {
+  const v = new FormData(f), from = v.get('from'), to = v.get('to'), ids = v.getAll('c'), T = today();
+  if (to < from) return toast('The "To" date is before the "From" date.');
+  if (to > L.addDays(from, 92)) return toast('Pick three months or less.');
+  if (!ids.length) return toast('Pick at least one chore.');
+  const one = f.dataset.id, shutMark = { status: 'skipped', closed_on: T, closed_at: new Date().toISOString() };
+  const hit = open().filter(t => ids.includes(t.chore_id) && t.due >= from && t.due <= to), add = [];
+  for (const c of D.chores.filter(c => ids.includes(c.id) && c.active && c.freq === 'days')) {
+    const have = new Set(D.tasks.filter(t => t.chore_id === c.id).map(t => t.slot));
+    for (let d = from < T ? T : from; d <= to; d = L.addDays(d, 1)) if (c.days.includes(L.dow(d)) && !have.has(d)) add.push({ chore_id: c.id, slot: d, due: d, ...L.owner(c, d), ...shutMark });
+  }
+  const n = hit.length + add.length;
+  if (!n) return toast('None of those are due then.');
+  shut();
+  await run(async () => {
+    if (add.length) await Store.addTasks(add);
+    await Promise.all(hit.map(t => Store.setTask(t.id, shutMark, 'open')));
+    toast(`${n} chore${n === 1 ? '' : 's'} marked not needed.`, n === 1 ? one : null);
+  });
 }
 async function start() {
   await refresh();

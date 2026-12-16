@@ -27,7 +27,9 @@
         }
       } else if (c.freq === 'interval' && !mine.some(t => t.status === 'open')) {
         const last = mine.filter(t => t.status !== 'open').sort((a, b) => (a.closed_at < b.closed_at ? 1 : -1))[0];
-        const due = last ? addDays(last.closed_on, c.every_days) : (c.next_due || today);
+        // Done: count from when it was done. Not needed: count from when it would have been done. Missed: still needs doing.
+        const due = !last ? (c.next_due || today) : last.status === 'missed' ? last.closed_on
+          : addDays(last.status === 'skipped' && last.due > last.closed_on ? last.due : last.closed_on, c.every_days);
         out.push({ chore_id: c.id, slot: last ? 'after:' + last.id : 'first', due, ...owner(c, due) });
       }
     }
@@ -38,10 +40,12 @@
   function totals(people, chores, tasks, today, windowDays) {
     const from = addDays(today, -((windowDays || WINDOW) - 1)), to = addDays(today, 7);
     const pts = Object.fromEntries(chores.map(c => [c.id, c.points]));
-    const r = Object.fromEntries(people.map(p => [p, { done: 0, count: 0, coming: 0, late: 0 }]));
+    const r = Object.fromEntries(people.map(p => [p, { done: 0, count: 0, coming: 0, late: 0, missed: 0 }]));
     for (const t of tasks) {
       if (t.status === 'done' && t.closed_on >= from) {
         for (const p of t.done_by) if (r[p]) { r[p].done += t.points / t.done_by.length; r[p].count++; }
+      } else if (t.status === 'missed' && t.closed_on >= from && r[t.who]) {
+        r[t.who].done += t.points || 0; r[t.who].missed++; // points are stored as a minus
       } else if (t.status === 'open' && r[t.who]) {
         if (t.due < today) r[t.who].late++;
         else if (t.due <= to) r[t.who].coming += t.points ?? pts[t.chore_id] ?? 0;

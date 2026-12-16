@@ -15,7 +15,7 @@
       const [p, c, t] = await Promise.all([
         sb.from('chore_people').select('*').order('sort'),
         sb.from('chores').select('*').order('sort').order('created_at'),
-        sb.from('chore_tasks').select('*').or('status.eq.open,closed_on.gte.' + since).order('due').limit(1000)]);
+        sb.from('chore_tasks').select('*').or('status.eq.open,closed_on.gte.' + since + ',due.gte.' + today).order('due').limit(1000)]);
       return { people: ok(p), chores: ok(c), tasks: ok(t) };
     },
     async addTasks(rows) { ok(await sb.from('chore_tasks').upsert(rows, { onConflict: 'chore_id,slot', ignoreDuplicates: true })); },
