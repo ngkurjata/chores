@@ -4,7 +4,7 @@
   const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
   const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
   const dow = s => toDate(s).getDay();
-  const AHEAD = 13, WINDOW = 28, MAX_A_DAY = 2;
+  const AHEAD = 13, WINDOW = 28;
 
   // One eligible person = always theirs. Otherwise a repeat sign-up, otherwise unclaimed.
   function owner(chore, due) {
@@ -51,28 +51,16 @@
   }
 
   // Who should do it: lowest (done + coming up) first; ties go to whoever did this chore longest ago.
-  function rank(chore, people, chores, tasks, today, extra) {
+  function rank(chore, people, chores, tasks, today) {
     const tot = totals(people, chores, tasks, today);
     const ok = chore.who.length ? people.filter(p => chore.who.includes(p)) : people;
     const last = p => tasks.filter(t => t.chore_id === chore.id && t.status === 'done' && t.done_by.includes(p)).map(t => t.closed_on).sort().pop() || '';
-    return ok.map(p => ({ p, ...tot[p], last: last(p), score: tot[p].done + tot[p].coming + ((extra && extra[p]) || 0) }))
+    return ok.map(p => ({ p, ...tot[p], last: last(p), score: tot[p].done + tot[p].coming }))
       .sort((a, b) => a.score - b.score || (a.last < b.last ? -1 : a.last > b.last ? 1 : 0));
-  }
-
-  // Suggest someone for each unclaimed task, counting each suggestion before making the next.
-  function fill(open, people, chores, tasks, today) {
-    const extra = {}, perDay = {}, by = Object.fromEntries(chores.map(c => [c.id, c]));
-    return open.slice().sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0)).map(t => {
-      const c = by[t.chore_id], r = rank(c, people, chores, tasks, today, extra);
-      const load = p => tasks.filter(x => x.due === t.due && x.status !== 'skipped' && x.who === p).length + (perDay[t.due + p] || 0);
-      const top = r.find(x => load(x.p) < MAX_A_DAY) || r[0]; // so nobody is handed a whole day at once
-      if (top) { extra[top.p] = (extra[top.p] || 0) + c.points; perDay[t.due + top.p] = (perDay[t.due + top.p] || 0) + 1; }
-      return { id: t.id, who: top ? top.p : null };
-    });
   }
 
   // Sign-up closes the night before. Pop-up chores like snow stay open until someone takes them.
   const canSignUp = (t, c, me, today) => t.status === 'open' && !t.who && (t.due > today || c.freq === 'ondemand') && (!c.who.length || c.who.includes(me));
 
-  g.Logic = { iso, toDate, addDays, dow, owner, missing, totals, rank, fill, canSignUp, AHEAD, WINDOW };
+  g.Logic = { iso, toDate, addDays, dow, owner, missing, totals, rank, canSignUp, AHEAD, WINDOW };
 })(typeof window !== 'undefined' ? window : globalThis);
