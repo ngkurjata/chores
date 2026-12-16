@@ -1,4 +1,6 @@
 {
+// Read from this file's own address (app.js?v=10), so it always shows the version actually running.
+const VER = window.VER || (document.currentScript.src.match(/v=(\d+)/) || [])[1] || '?';
 const L = Logic, $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -91,6 +93,7 @@ function render() {
   if (!isAdmin() && tab === 'chores') tab = 'schedule';
   $('title').textContent = { schedule: new Date().toLocaleDateString('en-CA', { weekday: 'long' }), scores: 'Who did what', chores: 'Chore list' }[tab];
   $('sub').textContent = mine ? `${mine} for you to do` : "You're all caught up";
+  $('sub').insertAdjacentHTML('beforeend', `<span class="ver">v${VER}</span>`);
   $('me').hidden = $('nav').hidden = false; $('me').innerHTML = av(me) + esc(me);
   $('tabs').innerHTML = [['schedule', 'Schedule'], ...(isAdmin() ? [['chores', 'Chores']] : []), ['scores', 'Scores']].map(([k, l]) => `<button data-a="tab" data-id="${k}" ${k === tab ? 'aria-current="page"' : ''}>${l}</button>`).join('');
   // Hold the list still on redraw, even when a finished chore moves up into the section above.
