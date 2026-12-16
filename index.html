@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chores</title>
+<!--HEAD-->
+<meta name="theme-color" content="#2346c7">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<!--/HEAD-->
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14151a);--ink:light-dark(#16181f,#eeeff4);--mut:light-dark(#5d6170,#a4a8b8);--line:light-dark(#dfe1e8,#30333f);--soft:light-dark(#f3f4f8,#1f212a);--acc:light-dark(#2346c7,#93a9ff);--band:#2346c7;--late:light-dark(#b3261e,#ff9a90);--p0:#2346c7;--p1:#a3307f;--p2:#b04a00;--p3:#0b7168}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+header{background:var(--band);color:#fff}
+header>div{max-width:620px;margin:auto;padding:18px 16px 16px;display:flex;gap:12px;align-items:center}
+h1{font-size:30px;line-height:1.05;margin:0;letter-spacing:-.02em}header p{margin:5px 0 0;font-size:15px}
+h2{font-size:18px;margin:26px 0 4px}h2.late{color:var(--late)}
+main{max-width:620px;margin:auto;padding:0 16px 110px}
+p{margin:8px 0}.mut{color:var(--mut);font-size:14px}.late{color:var(--late)}
+button,select,input{font:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:6px 13px}
+button{cursor:pointer;font-weight:600;font-size:15px}input,select{font-size:16px;width:100%}
+button.pri{background:var(--band);border-color:var(--band);color:#fff}button.link{border:0;background:none;color:var(--acc);padding:6px}
+button.wide{width:100%;margin-top:12px}button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.me{margin-left:auto;background:#fff;color:#16181f;border:0;display:flex;align-items:center;gap:8px;flex:none}
+.row{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);min-height:62px}
+.row>div{flex:1}.row b{display:block;line-height:1.3;font-weight:600}.row span.mut{display:block}.row button{flex:none}
+.row.done b{text-decoration:line-through;color:var(--mut)}
+.av{width:34px;height:34px;border-radius:50%;display:inline-grid;place-items:center;color:#fff;font-weight:700;font-size:15px;flex:none}
+.av.none{background:none;border:2px dashed var(--mut);color:var(--mut)}.me .av{width:26px;height:26px;font-size:13px}
+nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);z-index:5;padding-bottom:env(safe-area-inset-bottom)}
+nav>div{max-width:620px;margin:auto;display:flex}nav button{flex:1;border:0;border-radius:0;min-height:58px;padding:4px 2px;font-size:14px;color:var(--mut);background:none;position:relative}
+nav button[aria-current=page]{color:var(--acc);box-shadow:inset 0 3px var(--acc)}
+.n{display:inline-block;background:var(--late);color:var(--bg);border-radius:99px;font-size:13px;min-width:20px;padding:0 5px;margin-left:4px}
+.bar{height:16px;background:var(--soft);border-radius:5px;overflow:hidden;display:flex;margin-top:5px}.bar i{display:block;height:100%}.bar i+i{opacity:.4}
+.seg{display:flex;flex-wrap:wrap;gap:6px;border:0;padding:0;margin:6px 0 0}.seg label{position:relative;cursor:pointer}
+.seg input{position:absolute;opacity:0;width:100%;height:100%;min-height:0;margin:0;cursor:pointer}
+.seg span{display:grid;place-items:center;min-height:44px;min-width:44px;padding:4px 12px;border:1px solid var(--line);border-radius:10px;font-weight:600;font-size:15px}
+.seg input:checked+span{background:var(--band);color:#fff;border-color:var(--band)}.seg input:focus-visible+span{outline:3px solid var(--acc);outline-offset:2px}
+dialog{border:0;border-radius:18px 18px 0 0;margin:auto auto 0;width:min(620px,100%);max-width:none;max-height:90dvh;overflow:auto;background:var(--bg);color:var(--ink);padding:18px 16px 24px}
+dialog::backdrop{background:#0008}dialog h2{margin:0 0 6px;font-size:21px}
+.lbl{display:block;font-weight:600;margin:16px 0 5px}.two{display:flex;gap:8px}
+form .f-days,form .f-int{display:none}form:has([name=freq][value=days]:checked) .f-days,form:has([name=freq][value=interval]:checked) .f-int{display:block}
+.acts{display:flex;gap:10px;margin-top:22px}.acts .pri{flex:1}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;background:var(--ink);color:var(--bg);border-radius:12px;padding:6px 8px 6px 16px;display:flex;gap:8px;align-items:center;z-index:9;width:max-content;max-width:94vw;min-height:48px}
+#toast[hidden]{display:none}#toast button{background:none;border:0;color:inherit;text-decoration:underline}
+.login{max-width:380px;margin:40px auto}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<header><div><div><h1 id="title">Chores</h1><p id="sub">Loading…</p></div><button class="me" id="me" data-a="whoami" hidden></button></div></header>
+<main id="main"></main>
+<nav id="nav" hidden><div id="tabs"></div></nav>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+<!--SCRIPTS-->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="logic.js"></script><script src="store.js"></script><script src="app.js"></script>
+<!--/SCRIPTS-->
+</body></html>
