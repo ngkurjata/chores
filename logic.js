@@ -39,6 +39,10 @@
   // Everyone on a task: the main person plus anyone sharing it.
   const team = t => t.who ? [t.who, ...(t.helpers || [])] : [];
 
+  // One person's part of a shared task. Even unless someone set a split, such as { Nate: 3, Helena: 1 }.
+  const weight = (t, p) => (t.shares && t.shares[p]) ?? 1;
+  const part = (t, p, list) => weight(t, p) / list.reduce((s, x) => s + weight(t, x), 0);
+
   // Points per person: finished in the last 28 days, plus what they're signed up for in the next 7.
   function totals(people, chores, tasks, today, windowDays) {
     const from = addDays(today, -((windowDays || WINDOW) - 1)), to = addDays(today, 7);
@@ -46,13 +50,13 @@
     const r = Object.fromEntries(people.map(p => [p, { done: 0, count: 0, coming: 0, late: 0, missed: 0 }]));
     for (const t of tasks) {
       if (t.status === 'done' && t.closed_on >= from) {
-        for (const p of t.done_by) if (r[p]) { r[p].done += t.points / t.done_by.length; r[p].count++; }
+        for (const p of t.done_by) if (r[p]) { r[p].done += t.points * part(t, p, t.done_by); r[p].count++; }
       } else if (t.status === 'missed' && t.closed_on >= from) {
         for (const p of team(t)) if (r[p]) { r[p].done += t.points || 0; r[p].missed++; } // points are stored as a minus
       } else if (t.status === 'open') {
         for (const p of team(t)) if (r[p]) {
           if (t.due < today) r[p].late++;
-          else if (t.due <= to) r[p].coming += (t.points ?? pts[t.chore_id] ?? 0) / team(t).length;
+          else if (t.due <= to) r[p].coming += (t.points ?? pts[t.chore_id] ?? 0) * part(t, p, team(t));
         }
       }
     }
@@ -72,5 +76,5 @@
   // Sign-up closes the night before. Chores that just came up, like snow, stay open until someone takes them.
   const canSignUp = (t, c, me, today) => t.status === 'open' && !t.who && (t.due > today || c.freq === 'ondemand' || t.slot.startsWith('x')) && (!c.who.length || c.who.includes(me));
 
-  g.Logic = { iso, toDate, addDays, dow, team, owner, missing, totals, rank, canSignUp, AHEAD, WINDOW, PARENT_LEAD };
+  g.Logic = { iso, toDate, addDays, dow, team, part, owner, missing, totals, rank, canSignUp, AHEAD, WINDOW, PARENT_LEAD };
 })(typeof window !== 'undefined' ? window : globalThis);

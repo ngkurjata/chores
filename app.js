@@ -18,7 +18,12 @@ const av = p => p ? `<span class="av" style="background:${color(p)}" title="${es
 const faces = list => list.length < 2 ? av(list[0]) : `<span class="grp g${Math.min(list.length, 4)}">${list.slice(0, 4).map(av).join('')}</span>`;
 const isMine = t => L.team(t).includes(me);
 const say = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
-const teamText = t => { const p = L.team(t); return say(isMine(t) ? ['You', ...p.filter(x => x !== me)] : p); };
+// Names, with percentages when the split isn't even.
+const uneven = (t, list) => list.length > 1 && list.some(p => L.part(t, p, list) !== L.part(t, list[0], list));
+const pct = x => Math.round(x * 100) + '%';
+const sayShare = (t, list) => uneven(t, list) ? say(list.map(p => `${p === me ? 'You' : p} ${pct(L.part(t, p, list))}`)) : say(list);
+const teamText = t => { if (uneven(t, L.team(t))) return sayShare(t, [...L.team(t)].sort((a, b) => (b === me) - (a === me)));
+  const p = L.team(t); return say(isMine(t) ? ['You', ...p.filter(x => x !== me)] : p); };
 const num = n => String(Math.round(n * 10) / 10);
 const pts = n => num(n).replace('-', '−') + (Math.abs(n) === 1 ? ' pt' : ' pts');
 const day = s => { const n = Math.round((L.toDate(s) - L.toDate(today())) / 864e5); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : L.toDate(s).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' }); };
@@ -52,7 +57,7 @@ function toast(msg, undo, more) {
   $('toast').innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button data-a="undo">Undo</button>' : '') + (more || ''); $('toast').hidden = false;
   toastT = setTimeout(() => $('toast').hidden = true, 7000);
 }
-const sheet = h => { document.body.append(toastEl); $('dlg').innerHTML = h; if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; };
+const sheet = h => { document.body.append(toastEl); $('dlg').innerHTML = h; if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; drawSplit(); };
 const shut = () => { document.body.append(toastEl); if ($('dlg').open) $('dlg').close(); };
 
 const row = (t, meta, btn, cls, face) => `<div class="row ${cls || ''}">${face || faces(t.status === 'done' ? t.done_by : L.team(t))}<div><b>${esc(chore(t).name)}</b><span class="mut">${meta}</span></div>${btn || ''}</div>`;
@@ -82,7 +87,7 @@ const views = {
     const pastLine = t => {
       const edit = t.status !== 'missed' || isAdmin(), off = t.status === 'skipped' || (t.status === 'missed' && !t.who);
       const face = off ? '<span class="av none">–</span>' : faces(t.status === 'done' ? t.done_by : L.team(t));
-      const text = t.status === 'done' ? `${esc(say(t.done_by))} · ${pts(t.points)}` : t.status === 'skipped' ? 'Not needed' : t.status === 'open' ? `Who did it? · ${pts(worth(t))}`
+      const text = t.status === 'done' ? `${esc(sayShare(t, t.done_by))} · ${pts(t.points)}` : t.status === 'skipped' ? 'Not needed' : t.status === 'open' ? `Who did it? · ${pts(worth(t))}`
         : `<span class="late">Never happened</span>${t.who ? ' · ' + esc(say(L.team(t))) + (t.points ? ' · ' + pts(t.points) + (t.helpers?.length ? ' each' : '') : '') : ''}`;
       return row(t, text, edit && t.status !== 'open' && when(t) === T ? b('undo', t.id, 'Undo', 'link') : '', t.status === 'done' ? 'done' : t.status === 'open' ? '' : 'off', edit ? b('past', t.id, face, 'face', `aria-label="Change who did ${esc(chore(t).name)}, ${day(when(t))}"`) : face);
     };
@@ -136,19 +141,19 @@ addEventListener('scroll', showJump, { passive: true });
 const blank = t => t.status === 'open' && t.due < L.addDays(today(), -1) && !t.who && chore(t).freq === 'days' && !extra(t);
 const lateOnes = () => open().filter(t => t.due < today() && !blank(t));
 function savePast(f) {
-  const t = D.tasks.find(t => t.id === f.dataset.id), by = new FormData(f).getAll('p'), at = new Date(t.due + 'T20:00:00').toISOString(); shut();
+  const t = D.tasks.find(t => t.id === f.dataset.id), { on: by, shares } = readPicks(f), at = new Date(t.due + 'T20:00:00').toISOString(); shut();
   const when = t.status === 'done' ? {} : { closed_on: t.due, closed_at: at };
   run(async () => {
-    await Store.setTask(t.id, by.length ? { status: 'done', done_by: by, points: t.status === 'done' ? t.points : t.status === 'missed' ? chore(t).points : worth(t), ...when } : { status: 'skipped', done_by: [], points: null, closed_on: t.due, closed_at: at });
-    toast(`${chore(t).name}: ${by.length ? say(by) : 'not needed'}.`);
+    await Store.setTask(t.id, by.length ? { status: 'done', done_by: by, shares, points: t.status === 'done' ? t.points : t.status === 'missed' ? chore(t).points : worth(t), ...when } : { status: 'skipped', done_by: [], points: null, closed_on: t.due, closed_at: at });
+    toast(`${chore(t).name}: ${by.length ? sayShare({ shares }, by) : 'not needed'}.`);
   });
 }
 
-const markDone = (t, by) => run(async () => {
+const markDone = (t, by, shares = null) => run(async () => {
   // A daily chore ticked off late still counts for the day it was due.
   const past = t.due < today() && chore(t).freq === 'days';
-  const won = await Store.setTask(t.id, { status: 'done', done_by: by, points: worth(t), closed_on: past ? t.due : today(), closed_at: (past ? new Date(t.due + 'T20:00:00') : new Date()).toISOString() }, 'open');
-  won ? toast(`${chore(t).name}: ${say(by)}`, t.id) : toast('Someone already marked that one.');
+  const won = await Store.setTask(t.id, { status: 'done', done_by: by, shares, points: worth(t), closed_on: past ? t.due : today(), closed_at: (past ? new Date(t.due + 'T20:00:00') : new Date()).toISOString() }, 'open');
+  won ? toast(`${chore(t).name}: ${sayShare({ shares }, by)}`, t.id) : toast('Someone already marked that one.');
 });
 const skip = t => Store.setTask(t.id, { status: 'skipped', closed_on: today(), closed_at: new Date().toISOString() }, 'open');
 const checks = (name, list, on, type) => `<div class="seg">${list.map(([v, l]) => `<label><input type="${type || 'checkbox'}" name="${name}" value="${esc(v)}" ${on(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`;
@@ -185,7 +190,7 @@ async function saveChore(f) {
       const patch = {};
       if (who.length === 1) { if (t.who !== who[0]) Object.assign(patch, { who: who[0], how: 'default' }); }
       else if (t.how === 'default' || (t.who && who.length && !who.includes(t.who))) Object.assign(patch, L.owner(s, t.due));
-      if ('who' in patch) patch.helpers = [];
+      if ('who' in patch) Object.assign(patch, { helpers: [], shares: null });
       if (Object.keys(patch).length) await Store.setTask(t.id, patch, 'open');
     }
     if (freq === 'interval') {
@@ -197,14 +202,30 @@ async function saveChore(f) {
   });
 }
 
-// Everyone in suggested order, each with a tick box.
-const pickers = (c, on) => L.rank(c, names(), D.chores, D.tasks, today(), parents()).map((x, i) => `<label class="row pick">${av(x.p)}<div><b>${i + 1}. ${esc(x.p)}</b><span class="mut">${pts(x.done)} done · ${num(x.coming)} coming up</span></div><input type="checkbox" name="p" value="${esc(x.p)}" ${on.includes(x.p) ? 'checked' : ''}></label>`).join('');
+// Tick one or more people. With two or more, each gets − and + to set how much of it was theirs.
+const picker = (rows, t, on, worthPts) => `<div class="split" data-pts="${worthPts}">${rows.map(x => `<div class="pick"><label class="row">${av(x.p)}<div><b>${esc(x.title)}</b>${x.note ? `<span class="mut">${x.note}</span>` : ''}</div><input type="checkbox" name="p" value="${esc(x.p)}" ${on.includes(x.p) ? 'checked' : ''}></label><div class="stp" hidden><button type="button" data-a="step" data-id="${esc(x.p)}" data-d="-1" aria-label="${esc(x.p)} did less">−</button><output></output><button type="button" data-a="step" data-id="${esc(x.p)}" data-d="1" aria-label="${esc(x.p)} did more">+</button><input type="hidden" value="${(on.includes(x.p) && t?.shares?.[x.p]) || 1}"></div></div>`).join('')}</div>`;
+const ranked = c => L.rank(c, names(), D.chores, D.tasks, today(), parents()).map((x, i) => ({ p: x.p, title: `${i + 1}. ${x.p}`, note: `${pts(x.done)} done · ${num(x.coming)} coming up` }));
+const plain = () => names().map(p => ({ p, title: p }));
+const picks = root => [...root.querySelectorAll('.pick')].filter(x => x.querySelector('[name=p]').checked).map(x => ({ el: x, p: x.querySelector('[name=p]').value, w: x.querySelector('[type=hidden]') }));
+function drawSplit() {
+  const root = $('dlg').querySelector('.split'); if (!root) return;
+  const on = picks(root), sum = on.reduce((n, x) => n + +x.w.value, 0);
+  for (const x of root.querySelectorAll('.pick')) x.querySelector('.stp').hidden = true;
+  if (on.length > 1) for (const x of on) { x.el.querySelector('.stp').hidden = false; x.el.querySelector('output').textContent = `${pct(x.w.value / sum)} · ${pts(root.dataset.pts * x.w.value / sum)}`; }
+}
+// What was ticked: the names, and the split if it isn't even.
+function readPicks(f) {
+  const on = picks(f), w = on.map(x => +x.w.value);
+  return { on: on.map(x => x.p), shares: on.length > 1 && w.some(x => x !== w[0]) ? Object.fromEntries(on.map((x, i) => [x.p, w[i]])) : null };
+}
+const splitNote = 'Pick one or more. If it\'s shared, use − and + to set who did more.';
+const ranknote = () => `Kids first, unless a parent is more than ${L.PARENT_LEAD} points behind.`;
 function saveTeam(f) {
-  const t = D.tasks.find(t => t.id === f.dataset.id), on = new FormData(f).getAll('p'), was = L.team(t); shut();
-  if (on.length === was.length && on.every(p => was.includes(p))) return;
+  const t = D.tasks.find(t => t.id === f.dataset.id), { on, shares } = readPicks(f), was = L.team(t); shut();
+  if (on.length === was.length && on.every(p => was.includes(p) && L.part({ shares }, p, on) === L.part(t, p, was))) return;
   run(async () => {
-    const ok = await Store.setTask(t.id, { who: on[0] || null, helpers: on.slice(1), how: !on.length ? null : on.length === 1 && on[0] === me ? 'signup' : 'admin' }, 'open');
-    toast(!ok ? 'Someone already changed that one.' : on.length ? `${chore(t).name}: ${say(on)}.` : `${chore(t).name} is open again.`);
+    const ok = await Store.setTask(t.id, { who: on[0] || null, helpers: on.slice(1), shares, how: !on.length ? null : on.length === 1 && on[0] === me ? 'signup' : 'admin' }, 'open');
+    toast(!ok ? 'Someone already changed that one.' : on.length ? `${chore(t).name}: ${sayShare({ shares }, on)}.` : `${chore(t).name} is open again.`);
   });
 }
 
@@ -232,7 +253,7 @@ const kviews = {
     const c = picked(), rep = K.kind === 'repeat', r = L.rank(c || { id: '', who: [] }, names(), D.chores, D.tasks, today(), parents()), can = r.some(x => x.p === me);
     return [rep ? 'Who does it each time?' : 'Who should do it?', big('who=', rep ? 'Anyone' : 'Leave it open', rep ? 'People sign up each time' : 'Anyone can take it', av(null)) + (can ? big('who=' + me, rep ? 'Always me' : "I'll do it", '', av(me)) : '')
       + (!isAdmin() ? '' : rep ? '<h3>Or pick someone</h3>' + r.filter(x => x.p !== me).map(x => big('who=' + x.p, 'Always ' + esc(x.p), `${pts(x.done)} done · ${num(x.coming)} coming up`, av(x.p))).join('')
-        : `<h3>Or pick one or more</h3><p class="mut">They split the points. Kids first, unless a parent is more than ${L.PARENT_LEAD} points behind.</p>` + kform(pickers(c || { id: '', who: [] }, []), 'Save'))];
+        : `<h3>Or pick one or more</h3><p class="mut">${splitNote} ${ranknote()}</p>` + kform(picker(ranked(c || { id: '', who: [] }), null, [], +K.points), 'Save'))];
   }
 };
 function kiosk() {
@@ -251,7 +272,7 @@ function ksave() {
     }
     // A one-off is a chore that never joins the list, so it shows up once and that's it.
     if (!c) c = await Store.saveChore({ name: k.name, freq: 'ondemand', days: [], every_days: null, next_due: null, points: score, who: [], standing: {}, active: false, sort: 5 });
-    const own = c.who.length === 1 ? { who: c.who[0], helpers: [], how: 'default' } : { who, helpers, how }, points = score === c.points ? null : score;
+    const own = c.who.length === 1 ? { who: c.who[0], helpers: [], shares: null, how: 'default' } : { who, helpers, shares: k.shares || null, how }, points = score === c.points ? null : score;
     // Something like sheets is already waiting for its next turn, so bring that one forward instead of adding a second.
     const wait = c.freq === 'interval' && D.tasks.find(t => t.chore_id === c.id && t.status === 'open');
     if (wait) await Store.setTask(wait.id, { due, points, ...own }, 'open');
@@ -269,7 +290,7 @@ const acts = {
     const t = D.tasks.find(t => t.id === id); if (!t) return; shut();
     const on = L.team(t);
     if (on.length === 1 && on[0] === me) return markDone(t, [me]);
-    sheet(`<form id="df" data-id="${id}"><h2>Who did it?</h2><p>${esc(chore(t).name)}, ${pts(worth(t))}. If more than one did it, they split the points.</p>${checks('by', names().map(p => [p, p]), v => on.length > 1 ? on.includes(v) : v === me)}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Mark done</button></div></form>`);
+    sheet(`<form id="df" data-id="${id}"><h2>Who did it?</h2><p>${esc(chore(t).name)}, ${pts(worth(t))}. ${splitNote}</p>${picker(plain(), t, on.length > 1 ? on : [me], worth(t))}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Mark done</button></div></form>`);
   },
   undo(id) {
     id = id || undoId; $('toast').hidden = true;
@@ -288,8 +309,8 @@ const acts = {
     if (mine && t.due > T && (t.how === 'signup' || t.how === 'repeat')) own.push(opt('drop', "I can't do it"));
     if (isAdmin() && t.due <= T) own.push(opt('missed', 'Never happened'));
     if (isAdmin()) own.push(opt('skip', 'Skip it'));
-    const top = `<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)} · ${pts(worth(t))}${t.who ? ' · ' + esc(say(L.team(t))) : ''}</p><div class="opts">${own.join('')}</div>`;
-    sheet(isAdmin() ? `<form id="wf" data-id="${id}">${top}<h3>Who's doing it?</h3><p class="mut">Pick one or more. They split the points. Kids first, unless a parent is more than ${L.PARENT_LEAD} points behind.</p>${pickers({ ...c, who: [] }, L.team(t))}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>` : top + b('shut', '', 'Close', 'wide'));
+    const top = `<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)} · ${pts(worth(t))}${t.who ? ' · ' + esc(sayShare(t, L.team(t))) : ''}</p><div class="opts">${own.join('')}</div>`;
+    sheet(isAdmin() ? `<form id="wf" data-id="${id}">${top}<h3>Who's doing it?</h3><p class="mut">${splitNote} ${ranknote()}</p>${picker(ranked({ ...c, who: [] }), t, L.team(t), worth(t))}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>` : top + b('shut', '', 'Close', 'wide'));
   },
   skip(id) { const t = D.tasks.find(t => t.id === id); shut(); run(async () => { await skip(t) ? toast(`${chore(t).name}, ${day(t.due)}: not needed.`, id) : toast('Someone already changed that one.'); }); },
   missed(id) {
@@ -303,9 +324,16 @@ const acts = {
   },
   skiplate() { const n = lateOnes(); sheet(`<h2>Skip ${n.length} past-due chores?</h2><p>Nobody gains or loses points. You can change any of them by scrolling up on the schedule.</p><div class="acts"><button data-a="shut">Cancel</button>${b('skiplateyes', '', 'Skip them', 'pri')}</div>`); },
   skiplateyes() { const n = lateOnes(); shut(); run(() => Promise.all(n.map(skip))); },
+  step(id, el) {
+    const root = el.closest('.split'), on = picks(root), x = on.find(x => x.p === id), d = +el.dataset.d;
+    // At the smallest share, "less" means everyone else did more.
+    if (d < 0 && +x.w.value === 1) { for (const o of on) if (o !== x && +o.w.value < 9) o.w.value++; }
+    else x.w.value = Math.min(9, +x.w.value + d);
+    drawSplit();
+  },
   past(id) {
     const t = D.tasks.find(t => t.id === id), on = t.status === 'done' ? t.done_by : [];
-    sheet(`<form id="pf" data-id="${id}"><h2>${esc(chore(t).name)}</h2><p class="mut">${day(t.due)} · ${pts(t.status === 'missed' ? chore(t).points : worth(t))}</p><h3>Who did it?</h3><p class="mut">Pick one or more. Leave blank if nobody did or you can't remember.</p>${names().map(p => `<label class="row pick">${av(p)}<div><b>${esc(p)}</b></div><input type="checkbox" name="p" value="${esc(p)}" ${on.includes(p) ? 'checked' : ''}></label>`).join('')}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>`);
+    sheet(`<form id="pf" data-id="${id}"><h2>${esc(chore(t).name)}</h2><p class="mut">${day(t.due)} · ${pts(t.status === 'missed' ? chore(t).points : worth(t))}</p><h3>Who did it?</h3><p class="mut">${splitNote} Leave blank if nobody did or you can't remember.</p>${picker(plain(), t, on, t.status === 'missed' ? chore(t).points : worth(t))}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>`);
   },
   popup() { K = { i: 0 }; kiosk(); },
   k(v) { const [key, val] = v.split('='); kset({ [key]: val }); },
@@ -322,26 +350,26 @@ function standing(id, on) {
     for (const x of same) {
       if (on && x.id === id) await Store.setTask(x.id, { how: 'repeat' }, 'open');
       else if (on && !x.who) await Store.setTask(x.id, { who: me, how: 'repeat' }, 'unclaimed');
-      else if (!on && x.how === 'repeat' && x.who === me) await Store.setTask(x.id, x.id === id ? { how: 'signup' } : { who: null, helpers: [], how: null }, 'open');
+      else if (!on && x.how === 'repeat' && x.who === me) await Store.setTask(x.id, x.id === id ? { how: 'signup' } : { who: null, helpers: [], shares: null, how: null }, 'open');
     }
     toast(on ? `${c.name} is yours every ${DAYS[d]}.` : `No longer every ${DAYS[d]}. You still have this one.`);
   });
 }
 
 document.addEventListener('click', e => { const x = e.target.closest('[data-a]'); if (x) acts[x.dataset.a](x.dataset.id, x); else if (e.target === $('dlg')) shut(); });
-document.addEventListener('change', e => { if (e.target.name === 'win') { win = +e.target.value; render(); } });
+document.addEventListener('change', e => { if (e.target.name === 'p') { if (!e.target.checked) e.target.closest('.pick').querySelector('[type=hidden]').value = 1; drawSplit(); } if (e.target.name === 'win') { win = +e.target.value; render(); } });
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'cf') return saveChore(f);
   if (f.id === 'pf') return savePast(f);
   if (f.id === 'wf') return saveTeam(f);
-  if (f.id === 'df') { const by = new FormData(f).getAll('by'); if (!by.length) return toast('Pick who did it.'); shut(); return markDone(D.tasks.find(t => t.id === f.dataset.id), by); }
+  if (f.id === 'df') { const { on: by, shares } = readPicks(f); if (!by.length) return toast('Pick who did it.'); shut(); return markDone(D.tasks.find(t => t.id === f.dataset.id), by, shares); }
   if (f.id === 'kf') {
     const v = new FormData(f), st = ksteps()[K.i];
     if (st === 'name') return v.get('name').trim() ? kset({ name: v.get('name').trim() }) : toast('Give it a name.');
     if (st === 'days') return v.getAll('days').length ? kset({ days: v.getAll('days').map(Number) }) : toast('Pick at least one day.');
     if (st === 'every') return kset({ every: Number(v.get('every')), unit: Number(v.get('unit')) });
-    if (st === 'who') { const on = v.getAll('p'); return on.length ? kset({ who: on[0], helpers: on.slice(1) }) : toast('Pick at least one person.'); }
+    if (st === 'who') { const { on, shares } = readPicks(f); return on.length ? kset({ who: on[0], helpers: on.slice(1), shares }) : toast('Pick at least one person.'); }
     return kset({ due: v.get('due') });
   }
   if (f.id === 'lf') { try { await Store.signIn(f.email.value.trim(), f.password.value); await start(); } catch (x) { $('lerr').textContent = "That didn't work. Check the email and password."; } }
