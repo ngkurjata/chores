@@ -90,7 +90,7 @@ const views = {
 function render() {
   if (!me) { $('nav').hidden = $('me').hidden = true; $('title').textContent = 'Who are you?'; $('sub').textContent = 'This phone will remember.'; $('main').innerHTML = names().map(p => b('iam', p, esc(p), 'wide')).join(''); return; }
   if (!isAdmin() && tab === 'chores') tab = 'schedule';
-  $('title').innerHTML = `Chores<span class="ver">v${VER}</span>`; $('sub').textContent = '';
+  $('title').innerHTML = `${{ schedule: 'Schedule', chores: 'Chores', scores: 'Scores' }[tab]}<span class="ver">v${VER}</span>`; $('sub').textContent = '';
   $('me').hidden = $('nav').hidden = false; $('me').innerHTML = av(me) + esc(me);
   $('tabs').innerHTML = [['schedule', 'Schedule'], ...(isAdmin() ? [['chores', 'Chores']] : []), ['scores', 'Scores']].map(([k, l]) => `<button data-a="tab" data-id="${k}" ${k === tab ? 'aria-current="page"' : ''}>${l}</button>`).join('');
   // Hold the list still on redraw, even when a finished chore moves up into the section above.
