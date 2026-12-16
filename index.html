@@ -27,6 +27,8 @@ button.wide{width:100%;margin-top:12px}button:disabled{opacity:.5}
 .me{margin-left:auto;background:#fff;color:#16181f;border:0;display:flex;align-items:center;gap:8px;flex:none}
 .row{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);min-height:62px}
 .row>div{flex:1}.row b{display:block;line-height:1.3;font-weight:600}.row span.mut{display:block}.row button{flex:none}
+.row.done>.av,.row.done>div{opacity:.55}#past h2{color:var(--mut);font-weight:600}
+#jump{position:fixed;left:50%;transform:translateX(-50%);bottom:74px;z-index:4;background:var(--band);color:#fff;border:0;border-radius:99px;padding:6px 20px;box-shadow:0 3px 14px #0005}
 .row.done b{text-decoration:line-through;color:var(--mut)}
 .av{width:34px;height:34px;border-radius:50%;display:inline-grid;place-items:center;color:#fff;font-weight:700;font-size:15px;flex:none}
 button.face{border:0;background:none;padding:5px;margin:-5px;border-radius:50%;line-height:0}.face .av{line-height:normal}@media(hover:hover){.face:hover{background:var(--soft)}}.av.none{background:none;border:2px dashed var(--mut);color:var(--mut)}.face .av.none{border-color:var(--acc);color:var(--acc)}.me .av{width:26px;height:26px;font-size:13px}
@@ -55,10 +57,11 @@ form .f-days,form .f-int{display:none}form:has([name=freq][value=days]:checked) 
 <header><div><div><h1 id="title">Chores</h1><p id="sub">Loading…</p></div><button class="me" id="me" data-a="whoami" hidden></button></div></header>
 <main id="main"></main>
 <nav id="nav" hidden><div id="tabs"></div></nav>
+<button id="jump" data-a="today" hidden></button>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" hidden></div>
 <!--SCRIPTS-->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="logic.js?v=10"></script><script src="store.js?v=10"></script><script src="app.js?v=10"></script>
+<script src="logic.js?v=11"></script><script src="store.js?v=11"></script><script src="app.js?v=11"></script>
 <!--/SCRIPTS-->
 </body></html>

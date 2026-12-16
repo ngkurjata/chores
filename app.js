@@ -100,7 +100,17 @@ function render() {
   const was = $('now') && !jump ? $('now').getBoundingClientRect().top : null;
   $('main').innerHTML = views[tab]();
   if ($('now')) { scrollBy(0, $('now').getBoundingClientRect().top - (was ?? document.querySelector('header').offsetHeight)); jump = false; }
+  showJump();
 }
+
+// How far the first to-do heading (past due if there is any, otherwise today) is from the top of the list.
+const offToday = () => $('now') ? $('now').querySelector('h2').getBoundingClientRect().top - document.querySelector('header').offsetHeight - 12 : 0;
+function showJump() {
+  const d = offToday(), far = !!me && tab === 'schedule' && Math.abs(d) > 160;
+  $('jump').hidden = !far;
+  if (far) $('jump').textContent = (d > 0 ? '↓' : '↑') + ' To do today';
+}
+addEventListener('scroll', showJump, { passive: true });
 
 const markDone = (t, by) => run(async () => {
   const won = await Store.setTask(t.id, { status: 'done', done_by: by, points: worth(t), closed_on: today(), closed_at: new Date().toISOString() }, 'open');
@@ -207,7 +217,7 @@ const acts = {
   tab(id) { tab = id; jump = true; render(); if (id !== 'schedule') scrollTo(0, 0); },
   iam(p) { me = p; jump = true; ls.set('choresMe', p); if ($('dlg').open) shut(); render(); },
   whoami() { sheet('<h2>Who is using this phone?</h2>' + names().map(p => b('iam', p, esc(p), 'wide' + (p === me ? ' pri' : ''))).join('') + b('shut', '', 'Cancel', 'link wide')); },
-  shut, alldays() { allDays = true; render(); }, up() { scrollBy({ top: -innerHeight * .7, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); },
+  shut, alldays() { allDays = true; render(); }, today() { scrollBy({ top: offToday(), behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }, up() { scrollBy({ top: -innerHeight * .7, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); },
   done(id) {
     const t = D.tasks.find(t => t.id === id); if (!t) return; shut();
     if (t.who === me) return markDone(t, [me]);
