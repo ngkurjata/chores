@@ -48,22 +48,22 @@ const views = {
   schedule() {
     const T = today(), tm = L.addDays(T, 1), o = open(), late = o.filter(t => t.due < T), end = L.addDays(T, 7);
     const past = D.tasks.filter(t => t.status !== 'open' && chore(t) && t.closed_on >= L.addDays(T, -13)).sort((a, b) => a.closed_on < b.closed_on ? -1 : a.closed_on > b.closed_on ? 1 : a.closed_at < b.closed_at ? -1 : 1);
-    const group = (list, key, draw) => { let last = '', h = ''; for (const t of list) { if (t[key] !== last) h += `<h2>${day(last = t[key])}</h2>`; h += draw(t); } return h; };
+    const group = (list, key, draw, pre = '') => { let last = '', h = ''; for (const t of list) { if (t[key] !== last) { h += `<h2>${pre ? pre + day(t[key]).replace(/^(Today|Yesterday)$/, m => m.toLowerCase()) : day(t[key])}</h2>`; last = t[key]; } h += draw(t); } return h; };
     const line = t => {
       const c = chore(t), wk = c.freq === 'days' && t.how === 'repeat' ? `, every ${DAYS[L.dow(t.due)]}` : '';
       const who = t.who ? (t.who === me ? 'You' : esc(t.who)) + wk : c.who.length ? esc(whoText(c)) : t.due > T ? 'Open' : 'Nobody yet';
       const can = L.canSignUp(t, c, me, T);
-      const main = can ? b('claim', t.id, "I'll do it", t.due > T ? '' : 'pri') : t.due <= T ? b('done', t.id, 'Done', t.who === me ? 'pri' : '') : '';
+      const main = can ? b('claim', t.id, "I'll do it", t.due > T ? '' : 'pri') : t.due <= T ? b('done', t.id, 'Mark done', t.who === me ? 'pri' : '') : '';
       const more = isAdmin() || t.who === me || (can && t.due <= T) ? b('more', t.id, '•••', 'link', `aria-label="More for ${esc(c.name)}, ${day(t.due)}"`) : '';
       return row(t, (t.due < T ? `<span class="late">${day(t.due)}</span> · ` : '') + `${who} · ${pts(c.points)}`, main + more);
     };
     const free = o.filter(t => !t.who && t.due >= T && t.due <= tm).length, next = o.filter(t => t.due >= T && (allDays || t.due <= end));
-    let h = `<section id="past"><p class="mut">${past.length ? 'Finished in the last two weeks' : 'Finished chores will show up here.'}</p>${group(past, 'closed_on', t => row(t, (t.status === 'skipped' ? 'Skipped' : `${esc(t.done_by.join(' and '))} · ${pts(t.points)}`), b('undo', t.id, 'Undo', 'link'), 'done'))}</section><section id="now">`;
+    let h = `<section id="past"><p class="mut">${past.length ? 'Finished in the last two weeks' : 'Finished chores will show up here.'}</p>${group(past, 'closed_on', t => row(t, (t.status === 'skipped' ? 'Skipped' : `${esc(t.done_by.join(' and '))} · ${pts(t.points)}`), b('undo', t.id, 'Undo', 'link'), 'done'), 'Finished ')}</section><section id="now">`;
     if (past.length) h += b('up', '', `↑ ${past.length} finished`, 'link');
     if (isAdmin() && free) h += `<div class="row"><div><b>${free} need${free === 1 ? 's' : ''} someone by tomorrow</b></div>${b('suggest', '', 'Assign')}</div>`;
     if (late.length) h += '<h2 class="late">Past due</h2>' + late.map(line).join('') + (isAdmin() && late.length > 1 ? b('skiplate', '', `Skip all ${late.length} past due`, 'link') : '');
     const now = next.filter(t => t.due === T);
-    h += '<h2>Today</h2>' + (now.map(line).join('') || '<p class="mut">Nothing left for today.</p>');
+    h += '<h2>To do today</h2>' + (now.map(line).join('') || '<p class="mut">Nothing left for today.</p>');
     if (D.chores.some(c => c.active && c.freq === 'ondemand')) h += b('popup', '', 'Something just came up (like snow)', 'link');
     h += group(next.filter(t => t.due > T), 'due', line);
     return h + (allDays ? '' : b('alldays', '', 'Show later chores', 'wide')) + '</section>';
@@ -165,7 +165,7 @@ const acts = {
   repeat(id) { $('toast').hidden = true; shut(); standing(id, true); }, norepeat(id) { shut(); standing(id, false); },
   more(id) {
     const t = D.tasks.find(t => t.id === id), c = chore(t), T = today(), d = DAYS[L.dow(t.due)], mine = t.who === me;
-    const own = [b('done', id, t.due > T ? 'Done early' : 'Done', mine ? 'pri' : '')];
+    const own = [b('done', id, t.due > T ? 'Mark done early' : 'Mark done', mine ? 'pri' : '')];
     if (mine && c.freq === 'days' && t.due > T) own.push(b(t.how === 'repeat' ? 'norepeat' : 'repeat', id, t.how === 'repeat' ? `Stop every ${d}` : `Make it every ${d}`));
     if (mine && t.due > T && (t.how === 'signup' || t.how === 'repeat')) own.push(b('drop', id, "I can't do it"));
     if (isAdmin()) own.push(b('skip', id, 'Skip it'));
