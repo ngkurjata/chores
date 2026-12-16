@@ -40,7 +40,7 @@ function toast(msg, undo, more) {
 const sheet = h => { $('dlg').innerHTML = h; if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; };
 const shut = () => { if ($('dlg').open) $('dlg').close(); };
 
-const row = (t, meta, btn, cls) => `<div class="row ${cls || ''}">${av(t.status === 'done' ? t.done_by[0] : t.who)}<div><b>${esc(chore(t).name)}</b><span class="mut">${meta}</span></div>${btn || ''}</div>`;
+const row = (t, meta, btn, cls, face) => `<div class="row ${cls || ''}">${face || av(t.status === 'done' ? t.done_by[0] : t.who)}<div><b>${esc(chore(t).name)}</b><span class="mut">${meta}</span></div>${btn || ''}</div>`;
 const b = (a, id, text, cls, more) => `<button data-a="${a}" data-id="${esc(id)}" class="${cls || ''}" ${more || ''}>${text}</button>`;
 
 const views = {
@@ -54,8 +54,10 @@ const views = {
       const who = t.who ? (t.who === me ? 'You' : esc(t.who)) + wk : c.who.length ? esc(whoText(c)) : t.due > T ? 'Open' : 'Nobody yet';
       const can = L.canSignUp(t, c, me, T);
       const main = can ? b('claim', t.id, "I'll do it", t.due > T ? '' : 'pri') : t.due <= T ? b('done', t.id, 'Mark done', t.who === me ? 'pri' : '') : '';
-      const more = isAdmin() || t.who === me || (can && t.due <= T) ? b('more', t.id, '•••', 'link', `aria-label="More for ${esc(c.name)}, ${day(t.due)}"`) : '';
-      return row(t, (t.due < T ? `<span class="late">${day(t.due)}</span> · ` : '') + `${who} · ${pts(c.points)}`, main + more);
+      // The circle is the way in: admins assign from it, everyone else uses it for their own chores.
+      const tap = isAdmin() || t.who === me ? 'more' : can ? 'claim' : '';
+      const label = t.who ? `Change who does ${c.name}, ${day(t.due)}. Now ${t.who}` : tap === 'claim' ? `Sign up for ${c.name}, ${day(t.due)}` : `Assign ${c.name}, ${day(t.due)}`;
+      return row(t, (t.due < T ? `<span class="late">${day(t.due)}</span> · ` : '') + `${who} · ${pts(c.points)}`, main, '', tap && b(tap, t.id, av(t.who), 'face', `aria-label="${esc(label)}"`));
     };
     const free = o.filter(t => !t.who && t.due >= T && t.due <= tm).length, next = o.filter(t => t.due >= T && (allDays || t.due <= end));
     let h = `<section id="past"><p class="mut">${past.length ? 'Finished in the last two weeks' : 'Finished chores will show up here.'}</p>${group(past, 'closed_on', t => row(t, (t.status === 'skipped' ? 'Skipped' : `${esc(t.done_by.join(' and '))} · ${pts(t.points)}`), b('undo', t.id, 'Undo', 'link'), 'done'), 'Finished ')}</section><section id="now">`;
@@ -170,8 +172,9 @@ const acts = {
     if (mine && t.due > T && (t.how === 'signup' || t.how === 'repeat')) own.push(b('drop', id, "I can't do it"));
     if (isAdmin()) own.push(b('skip', id, 'Skip it'));
     const r = isAdmin() ? L.rank(c, names(), D.chores, D.tasks, T) : [];
-    sheet(`<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)} · ${pts(c.points)} · ${t.who ? esc(t.who) : 'Nobody yet'}</p><div class="opts">${own.join('')}</div>`
-      + (r.length ? '<h3>Assign to</h3><p class="mut">Fewest points first.</p>' + r.map((x, i) => `<div class="row">${av(x.p)}<div><b>${i + 1}. ${esc(x.p)}</b><span class="mut">${pts(x.done)} done · ${num(x.coming)} coming up</span></div><button data-a="give" data-id="${id}" data-p="${esc(x.p)}" ${t.who === x.p ? 'disabled' : ''}>${t.who === x.p ? 'Has it' : 'Assign'}</button></div>`).join('') : '') + b('shut', '', 'Close', 'wide'));
+    const opts = `<div class="opts">${own.join('')}</div>`;
+    const list = r.length ? `<h3>${t.who ? 'Give it to someone else' : 'Who should do it?'}</h3><p class="mut">Fewest points first.</p>` + r.map((x, i) => `<div class="row">${av(x.p)}<div><b>${i + 1}. ${esc(x.p)}</b><span class="mut">${pts(x.done)} done · ${num(x.coming)} coming up</span></div><button data-a="give" data-id="${id}" data-p="${esc(x.p)}" class="${!t.who && !i ? 'pri' : ''}" ${t.who === x.p ? 'disabled' : ''}>${t.who === x.p ? 'Has it' : 'Assign'}</button></div>`).join('') : '';
+    sheet(`<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)} · ${pts(c.points)} · ${t.who ? esc(t.who) : 'Nobody yet'}</p>` + (t.who ? opts + list : list + opts) + b('shut', '', 'Close', 'wide'));
   },
   suggest() {
     const T = today(), tm = L.addDays(T, 1), now = open().filter(t => !t.who && t.due >= T && t.due <= tm), sug = Object.fromEntries(L.fill(now, names(), D.chores, D.tasks, T).map(s => [s.id, s.who]));
