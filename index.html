@@ -27,8 +27,11 @@ button.wide{width:100%;margin-top:12px}button:disabled{opacity:.5}
 .me{margin-left:auto;background:#fff;color:#16181f;border:0;display:flex;align-items:center;gap:8px;flex:none}
 .row{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);min-height:62px}
 .row>div{flex:1}.row b{display:block;line-height:1.3;font-weight:600}.row span.mut{display:block}.row button{flex:none}
+.grp{width:34px;height:34px;flex:none;position:relative;display:inline-block}.grp .av{position:absolute;width:21px;height:21px;font-size:11px}.g2 .av:nth-child(1){left:0;top:0}.g2 .av:nth-child(2){right:0;bottom:0}
+.g3 .av,.g4 .av{width:17px;height:17px;font-size:10px}.g3 .av:nth-child(1){left:8.5px;top:0}.g3 .av:nth-child(2),.g4 .av:nth-child(3){left:0;bottom:0}.g3 .av:nth-child(3),.g4 .av:nth-child(4){right:0;bottom:0}.g4 .av:nth-child(1){left:0;top:0}.g4 .av:nth-child(2){right:0;top:0}
+.pick{cursor:pointer}.pick input[type=checkbox]{width:26px;height:26px;min-height:0;padding:0;margin:0 4px;flex:none;accent-color:var(--band)}.pick:has(:checked){background:light-dark(#eceef3,#272a35);margin:0 -10px;padding-left:10px;padding-right:10px}
 .row.mine{background:light-dark(#eceef3,#272a35);margin:0 -10px;padding-left:10px;padding-right:10px}
-.row.done>.av,.row.done>div,.row.off>.av,.row.off>div{opacity:.55}#past h2{color:var(--mut);font-weight:600}
+.row.done>.grp,.row.off>.grp,.row.done>.av,.row.done>div,.row.off>.av,.row.off>div{opacity:.55}#past h2{color:var(--mut);font-weight:600}
 #jump{position:fixed;left:50%;transform:translateX(-50%);bottom:74px;z-index:4;background:var(--band);color:#fff;border:0;border-radius:99px;padding:6px 20px;box-shadow:0 3px 14px #0005}
 .row.done b{text-decoration:line-through;color:var(--mut)}
 .av{width:34px;height:34px;border-radius:50%;display:inline-grid;place-items:center;color:#fff;font-weight:700;font-size:15px;flex:none}
@@ -63,6 +66,6 @@ form .f-days,form .f-int{display:none}form:has([name=freq][value=days]:checked) 
 <div id="toast" role="status" hidden></div>
 <!--SCRIPTS-->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="logic.js?v=19"></script><script src="store.js?v=19"></script><script src="app.js?v=19"></script>
+<script src="logic.js?v=20"></script><script src="store.js?v=20"></script><script src="app.js?v=20"></script>
 <!--/SCRIPTS-->
 </body></html>

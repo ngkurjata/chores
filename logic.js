@@ -36,6 +36,9 @@
     return out;
   }
 
+  // Everyone on a task: the main person plus anyone sharing it.
+  const team = t => t.who ? [t.who, ...(t.helpers || [])] : [];
+
   // Points per person: finished in the last 28 days, plus what they're signed up for in the next 7.
   function totals(people, chores, tasks, today, windowDays) {
     const from = addDays(today, -((windowDays || WINDOW) - 1)), to = addDays(today, 7);
@@ -44,11 +47,13 @@
     for (const t of tasks) {
       if (t.status === 'done' && t.closed_on >= from) {
         for (const p of t.done_by) if (r[p]) { r[p].done += t.points / t.done_by.length; r[p].count++; }
-      } else if (t.status === 'missed' && t.closed_on >= from && r[t.who]) {
-        r[t.who].done += t.points || 0; r[t.who].missed++; // points are stored as a minus
-      } else if (t.status === 'open' && r[t.who]) {
-        if (t.due < today) r[t.who].late++;
-        else if (t.due <= to) r[t.who].coming += t.points ?? pts[t.chore_id] ?? 0;
+      } else if (t.status === 'missed' && t.closed_on >= from) {
+        for (const p of team(t)) if (r[p]) { r[p].done += t.points || 0; r[p].missed++; } // points are stored as a minus
+      } else if (t.status === 'open') {
+        for (const p of team(t)) if (r[p]) {
+          if (t.due < today) r[p].late++;
+          else if (t.due <= to) r[p].coming += (t.points ?? pts[t.chore_id] ?? 0) / team(t).length;
+        }
       }
     }
     return r;
@@ -67,5 +72,5 @@
   // Sign-up closes the night before. Chores that just came up, like snow, stay open until someone takes them.
   const canSignUp = (t, c, me, today) => t.status === 'open' && !t.who && (t.due > today || c.freq === 'ondemand' || t.slot.startsWith('x')) && (!c.who.length || c.who.includes(me));
 
-  g.Logic = { iso, toDate, addDays, dow, owner, missing, totals, rank, canSignUp, AHEAD, WINDOW, PARENT_LEAD };
+  g.Logic = { iso, toDate, addDays, dow, team, owner, missing, totals, rank, canSignUp, AHEAD, WINDOW, PARENT_LEAD };
 })(typeof window !== 'undefined' ? window : globalThis);
