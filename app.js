@@ -59,7 +59,7 @@ const views = {
     };
     const free = o.filter(t => !t.who && t.due >= T && t.due <= tm).length, next = o.filter(t => t.due >= T && (allDays || t.due <= end));
     let h = `<section id="past"><p class="mut">${past.length ? 'Finished in the last two weeks' : 'Finished chores will show up here.'}</p>${group(past, 'closed_on', t => row(t, (t.status === 'skipped' ? 'Skipped' : `${esc(t.done_by.join(' and '))} · ${pts(t.points)}`), b('undo', t.id, 'Undo', 'link'), 'done'), 'Finished ')}</section><section id="now">`;
-    if (past.length) h += b('up', '', `↑ ${past.length} finished`, 'link');
+    if (past.length) h += b('up', '', "↑ Recently Completed", 'link');
     if (isAdmin() && free) h += `<div class="row"><div><b>${free} need${free === 1 ? 's' : ''} someone by tomorrow</b></div>${b('suggest', '', 'Assign')}</div>`;
     if (late.length) h += '<h2 class="late">Past due</h2>' + late.map(line).join('') + (isAdmin() && late.length > 1 ? b('skiplate', '', `Skip all ${late.length} past due`, 'link') : '');
     const now = next.filter(t => t.due === T);
