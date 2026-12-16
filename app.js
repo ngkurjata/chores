@@ -223,6 +223,7 @@ async function start() {
   if (!D.people.length) return login("This login isn't set up for chores. Use the family login.");
   let t; Store.onChange(() => { clearTimeout(t); t = setTimeout(() => { if (!busy) refresh().catch(() => {}); }, 400); });
 }
+try { history.scrollRestoration = 'manual'; } catch (e) {} // always open at what's next, even after a refresh
 let seen = today();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && D.people.length && !busy) refresh().catch(() => {}); });
 setInterval(() => { if (seen !== today() && D.people.length) { seen = today(); jump = true; refresh().catch(() => {}); } }, 60000);
