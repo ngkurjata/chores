@@ -6,7 +6,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 const today = () => L.iso(new Date());
-let D = { people: [], chores: [], tasks: [] }, me = ls.get('choresMe'), tab = 'schedule', allDays = false, jump = true, win = 28, undoId = null, toastT, busy = 0;
+let D = { people: [], chores: [], tasks: [] }, me = ls.get('choresMe'), tab = 'schedule', allDays = false, jump = true, win = 7, undoId = null, toastT, busy = 0;
 
 const chore = t => D.chores.find(c => c.id === t.chore_id);
 const names = () => D.people.map(p => p.name);
@@ -96,10 +96,14 @@ const views = {
     return h + (allDays ? '' : b('alldays', '', 'Show later chores', 'wide')) + '</section>';
   },
   scores() {
-    const tot = L.totals(names(), D.chores, D.tasks, today(), win), sum = names().reduce((s, p) => s + Math.max(0, tot[p].done), 0), max = Math.max(1, ...names().map(p => tot[p].done + tot[p].coming));
-    return `<div class="seg" role="radiogroup" aria-label="Period" style="margin-top:18px">${[[7, 'Last 7 days'], [28, 'Last 4 weeks']].map(([n, l]) => `<label><input type="radio" name="win" value="${n}" ${win === n ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`
+    // win is 7, 30, or 0 for all time. The month view opens once there is a month of history.
+    const start = D.all[0]?.started || today(), opens = L.toDate(start); opens.setMonth(opens.getMonth() + 1);
+    const month = today() >= L.iso(opens), tot = L.totals(names(), D.chores, D.tasks, today(), win || 7);
+    if (!win) for (const a of D.all) if (tot[a.name]) Object.assign(tot[a.name], { done: a.done, count: a.count, missed: a.missed });
+    const sum = names().reduce((s, p) => s + Math.max(0, tot[p].done), 0), max = Math.max(1, ...names().map(p => tot[p].done + tot[p].coming));
+    return `<div class="seg" role="radiogroup" aria-label="Period" style="margin-top:18px">${[[7, 'Past 7 Days'], [30, 'Past Month'], [0, 'All Time']].map(([n, l]) => `<label><input type="radio" name="win" value="${n}" ${win === n ? 'checked' : ''} ${n === 30 && !month ? 'disabled' : ''}><span>${l}</span></label>`).join('')}</div>`
       + names().sort((a, b) => tot[b].done - tot[a].done).map(p => { const x = tot[p]; return `<div class="row">${av(p)}<div><b>${esc(p)}: ${pts(x.done)}${sum ? ` (${Math.round(Math.max(0, x.done) / sum * 100)}%)` : ''}</b><div class="bar"><i style="width:${Math.max(0, x.done) / max * 100}%;background:${color(p)}"></i><i style="width:${x.coming / max * 100}%;background:${color(p)}"></i></div><span class="mut">${x.count} chore${x.count === 1 ? '' : 's'} done · ${pts(x.coming)} coming up${x.late ? ` · <span class="late">${x.late} past due</span>` : ''}${x.missed ? ` · <span class="late">${x.missed} missed</span>` : ''}</span></div></div>`; }).join('')
-      + '<p class="mut">Solid is done. Faded is what they have coming up in the next 7 days.</p>';
+      + '<p class="mut">Solid is done. Faded is what they have coming up in the next 7 days.' + (month ? '' : ` Past Month opens ${opens.toLocaleDateString('en-CA', { month: 'long', day: 'numeric' })}.`) + '</p>';
   },
   chores() {
     return b('edit', '', 'Add a chore', 'pri wide') + '<div style="height:8px"></div>' + D.chores.filter(c => c.active).map(c => `<div class="row"><div><b>${esc(c.name)}</b><span class="mut">${esc(freqText(c))} · ${pts(c.points)} · ${esc(whoText(c))}</span></div>${b('edit', c.id, 'Edit')}</div>`).join('');
