@@ -103,9 +103,7 @@ function render() {
 // How far the first to-do heading (past due if there is any, otherwise today) is from the top of the list.
 const offToday = () => $('now') ? $('now').querySelector('h2').getBoundingClientRect().top - document.querySelector('header').offsetHeight - 12 : 0;
 function showJump() {
-  const d = offToday(), far = !!me && tab === 'schedule' && Math.abs(d) > 160;
-  $('jump').hidden = !far;
-  if (far) $('jump').textContent = (d > 0 ? '↓' : '↑') + ' To do today';
+  $('jump').hidden = !me || tab !== 'schedule' || Math.abs(offToday()) <= 160;
 }
 addEventListener('scroll', showJump, { passive: true });
 
