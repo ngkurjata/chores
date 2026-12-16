@@ -6,7 +6,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 const today = () => L.iso(new Date());
-let D = { people: [], chores: [], tasks: [] }, me = ls.get('choresMe'), tab = 'schedule', allDays = false, jump = true, win = 28, undoId = null, toastT, busy = false;
+let D = { people: [], chores: [], tasks: [] }, me = ls.get('choresMe'), tab = 'schedule', allDays = false, jump = true, win = 28, undoId = null, toastT, busy = 0;
 
 const chore = t => D.chores.find(c => c.id === t.chore_id);
 const names = () => D.people.map(p => p.name);
@@ -33,10 +33,13 @@ async function refresh() {
   render();
 }
 // Every change goes through here: do it, reload, and say so if it failed.
-async function run(fn) {
-  if (busy) return; busy = true;
-  try { await fn(); await refresh(); } catch (e) { console.error(e); toast("That didn't save. Check your connection and try again."); try { await refresh(); } catch (x) {} }
-  busy = false;
+let queue = Promise.resolve();
+function run(fn) {
+  busy++;
+  return queue = queue.then(async () => {
+    try { await fn(); await refresh(); } catch (e) { console.error(e); toast("That didn't save. Check your connection and try again."); try { await refresh(); } catch (x) {} }
+    busy--;
+  });
 }
 const toastEl = $('toast');
 function toast(msg, undo, more) {
@@ -75,7 +78,7 @@ const views = {
       : row(t, t.status === 'skipped' ? 'Not needed' : `<span class="late">Never happened</span>${t.who ? ' · ' + esc(t.who) + (t.points ? ' · ' + pts(t.points) : '') : ''}`, isAdmin() ? b('undo', t.id, 'Undo', 'link') : '', 'off', t.status === 'skipped' || !t.who ? '<span class="av none">–</span>' : '');
     let h = `<section id="past"><p class="mut">${past.length ? 'The last two weeks' : 'Finished chores will show up here.'}</p>${group(past, when, d => d === T ? 'Earlier today' : day(d), pastLine)}</section><section id="now">`;
     if (past.length) h += b('up', '', "↑ Recently Completed", 'link');
-    if (late.length) h += '<h2 class="late">Past due</h2>' + late.map(line).join('') + (isAdmin() && late.length > 1 ? b('skiplate', '', `Mark all ${late.length} not needed`, 'link') : '');
+    if (late.length) h += '<h2 class="late">Past due</h2>' + late.map(line).join('') + (isAdmin() && late.length > 1 ? b('skiplate', '', `Skip all ${late.length} past due`, 'link') : '');
     const now = next.filter(t => t.due === T);
     h += '<h2>To do today</h2>' + (now.map(line).join('') || '<p class="mut">Nothing left for today.</p>');
     h += b('popup', '', 'Something just came up', 'cta');
@@ -240,20 +243,14 @@ const acts = {
     if (mine && c.freq === 'days' && !extra(t) && t.due > T) own.push(b(t.how === 'repeat' ? 'norepeat' : 'repeat', id, t.how === 'repeat' ? `Stop every ${d}` : `Make it every ${d}`));
     if (mine && t.due > T && (t.how === 'signup' || t.how === 'repeat')) own.push(b('drop', id, "I can't do it"));
     if (isAdmin() && t.due <= T) own.push(b('missed', id, 'Never happened'));
-    if (isAdmin()) own.push(b('skip', id, 'Not needed'));
+    if (isAdmin()) own.push(b('skip', id, 'Skip it'));
     const r = isAdmin() ? L.rank(c, names(), D.chores, D.tasks, T, parents()) : [];
     const opts = `<div class="opts">${own.join('')}</div>`;
     const list = r.length ? `<h3>${t.who ? 'Give it to someone else' : 'Who should do it?'}</h3><p class="mut">Kids first, unless a parent is more than ${L.PARENT_LEAD} points behind.</p>` + r.map((x, i) => `<div class="row">${av(x.p)}<div><b>${i + 1}. ${esc(x.p)}</b><span class="mut">${pts(x.done)} done · ${num(x.coming)} coming up</span></div><button data-a="give" data-id="${id}" data-p="${esc(x.p)}" class="${!t.who && !i ? 'pri' : ''}" ${t.who === x.p ? 'disabled' : ''}>${t.who === x.p ? 'Has it' : 'Assign'}</button></div>`).join('') : '';
     sheet(`<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)} · ${pts(worth(t))} · ${t.who ? esc(t.who) : 'Nobody yet'}</p>` + (t.who ? opts + list : list + opts) + b('shut', '', 'Close', 'wide'));
   },
   give(id, el) { const p = el.dataset.p; shut(); run(async () => { await Store.setTask(id, { who: p, how: 'admin' }, 'open'); toast('Assigned to ' + p + '.'); }); },
-  skip(id) {
-    const t = D.tasks.find(t => t.id === id), list = D.chores.filter(c => c.id === t.chore_id || (c.active && c.freq !== 'ondemand'));
-    sheet(`<form id="nf" data-id="${id}"><h2>Not needed</h2><p class="mut">For when a chore doesn't apply, like being away. It stays on the schedule, marked "Not needed", and nobody gains or loses points.</p>
-      <div class="two"><div style="flex:1"><label class="lbl" for="n1">From</label><input type="date" id="n1" name="from" required value="${t.due}"></div><div style="flex:1"><label class="lbl" for="n2">To</label><input type="date" id="n2" name="to" required value="${t.due}"></div></div>
-      <span class="lbl">Which chores</span>${checks('c', list.map(c => [c.id, c.name]), v => v === t.chore_id)}
-      <div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Mark not needed</button></div></form>`);
-  },
+  skip(id) { const t = D.tasks.find(t => t.id === id); shut(); run(async () => { await skip(t) ? toast(`${chore(t).name}, ${day(t.due)}: not needed.`, id) : toast('Someone already changed that one.'); }); },
   missed(id) {
     const t = D.tasks.find(t => t.id === id), w = worth(t);
     if (!t.who) return acts.missedyes(id, { dataset: { n: 0 } });
@@ -263,7 +260,7 @@ const acts = {
     const t = D.tasks.find(t => t.id === id), n = Number(el.dataset.n); shut();
     run(async () => { await Store.setTask(id, { status: 'missed', points: n ? -n : 0, closed_on: today(), closed_at: new Date().toISOString() }, 'open') ? toast(`${chore(t).name} never happened.${n ? ` ${t.who} loses ${pts(n)}.` : ''}`, id) : toast('Someone already changed that one.'); });
   },
-  skiplate() { const n = open().filter(t => t.due < today()); sheet(`<h2>Mark ${n.length} past-due chores not needed?</h2><p>Nobody gains or loses points. You can undo any of them by scrolling up on the schedule.</p><div class="acts"><button data-a="shut">Cancel</button>${b('skiplateyes', '', 'Mark not needed', 'pri')}</div>`); },
+  skiplate() { const n = open().filter(t => t.due < today()); sheet(`<h2>Skip ${n.length} past-due chores?</h2><p>Nobody gains or loses points. You can undo any of them by scrolling up on the schedule.</p><div class="acts"><button data-a="shut">Cancel</button>${b('skiplateyes', '', 'Skip them', 'pri')}</div>`); },
   skiplateyes() { const n = open().filter(t => t.due < today()); shut(); run(() => Promise.all(n.map(skip))); },
   popup() { K = { i: 0 }; kiosk(); },
   k(v) { const [key, val] = v.split('='); kset({ [key]: val }); },
@@ -291,7 +288,6 @@ document.addEventListener('change', e => { if (e.target.name === 'win') { win = 
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'cf') return saveChore(f);
-  if (f.id === 'nf') return notNeeded(f);
   if (f.id === 'df') { const by = new FormData(f).getAll('by'); if (!by.length) return toast('Pick who did it.'); shut(); return markDone(D.tasks.find(t => t.id === f.dataset.id), by); }
   if (f.id === 'kf') {
     const v = new FormData(f), st = ksteps()[K.i];
@@ -306,27 +302,6 @@ document.addEventListener('submit', async e => {
 function login(msg) {
   $('title').textContent = 'Chores'; $('sub').textContent = 'Sign in once on this phone';
   $('main').innerHTML = `<form id="lf" class="login"><p>${esc(msg || 'Use the same family login as the dinner planner.')}</p><label class="lbl" for="em">Email</label><input id="em" name="email" type="email" autocomplete="username" required><label class="lbl" for="pw">Password</label><input id="pw" name="password" type="password" autocomplete="current-password" required><p id="lerr" class="late" role="alert"></p><button class="pri wide">Sign in</button></form>`;
-}
-// Mark chores not needed across a range of dates, including days the schedule hasn't reached yet.
-async function notNeeded(f) {
-  const v = new FormData(f), from = v.get('from'), to = v.get('to'), ids = v.getAll('c'), T = today();
-  if (to < from) return toast('The "To" date is before the "From" date.');
-  if (to > L.addDays(from, 92)) return toast('Pick three months or less.');
-  if (!ids.length) return toast('Pick at least one chore.');
-  const one = f.dataset.id, shutMark = { status: 'skipped', closed_on: T, closed_at: new Date().toISOString() };
-  const hit = open().filter(t => ids.includes(t.chore_id) && t.due >= from && t.due <= to), add = [];
-  for (const c of D.chores.filter(c => ids.includes(c.id) && c.active && c.freq === 'days')) {
-    const have = new Set(D.tasks.filter(t => t.chore_id === c.id).map(t => t.slot));
-    for (let d = from < T ? T : from; d <= to; d = L.addDays(d, 1)) if (c.days.includes(L.dow(d)) && !have.has(d)) add.push({ chore_id: c.id, slot: d, due: d, ...L.owner(c, d), ...shutMark });
-  }
-  const n = hit.length + add.length;
-  if (!n) return toast('None of those are due then.');
-  shut();
-  await run(async () => {
-    if (add.length) await Store.addTasks(add);
-    await Promise.all(hit.map(t => Store.setTask(t.id, shutMark, 'open')));
-    toast(`${n} chore${n === 1 ? '' : 's'} marked not needed.`, n === 1 ? one : null);
-  });
 }
 async function start() {
   await refresh();
