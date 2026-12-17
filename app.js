@@ -67,7 +67,7 @@ const line = t => {
 };
 
 const views = {
-  // Earlier days sit above #now. Today opens at the top: what's left first, then what's already been done.
+  // Earlier days sit above #now. Today opens at the top, in the order of the day, with done chores crossed off in place.
   schedule() {
     const T = today(), o = open(), end = L.addDays(T, 7);
     // Done chores sit on the day they were done. Missed and not-needed ones stay on the day they were due.
@@ -87,7 +87,8 @@ const views = {
     let h = `<section id="past"><p class="mut">${past.length ? 'The last week. Tap a circle to change who did it.' : 'Finished chores will show up here.'}</p>${group(past, when, day, pastLine)}</section><section id="now">`;
     if (past.length && !ls.get('choresSeenPast-' + me)) h += b('up', '', "↑ Recently Completed", 'link');
     const now = next.filter(t => t.due === T), left = now.filter(t => t.status === 'open');
-    h += '<h2>Today</h2>' + (left.map(line).join('') || `<p class="mut">${doneToday.length ? 'All done for today.' : 'Nothing to do today.'}</p>`) + doneToday.map(pastLine).join('') + now.filter(t => t.status !== 'open').map(line).join('');
+    const list = [...left, ...doneToday].sort((a, b) => chore(a).sort - chore(b).sort);
+    h += '<h2>Today</h2>' + (list.map(t => t.status === 'open' ? line(t) : pastLine(t)).join('') || '<p class="mut">Nothing to do today.</p>') + now.filter(t => t.status !== 'open').map(line).join('');
     h += b('popup', '', 'Something just came up', 'cta');
     h += group(next.filter(t => t.due > T), t => t.due, day, line);
     return h + (allDays ? '' : b('alldays', '', 'Show later chores', 'wide')) + '</section>';
@@ -129,12 +130,18 @@ addEventListener('scroll', showJump, { passive: true });
 
 // Past due stays until it's marked done or skipped.
 const lateOnes = () => open().filter(t => t.due < today());
+// Put a closed chore back on the list. If it was due before today, that means pinned under Past due.
+async function reopen(t, patch) {
+  await Store.delTasks(D.tasks.filter(x => x.slot === 'after:' + t.id && x.status === 'open').map(x => x.id));
+  await Store.setTask(t.id, { status: 'open', done_by: [], closed_on: null, closed_at: null, ...patch });
+}
 function savePast(f) {
   const t = D.tasks.find(t => t.id === f.dataset.id), by = readPicks(f), at = new Date(t.due + 'T20:00:00').toISOString(); shut();
-  const when = t.status === 'done' ? {} : { closed_on: t.due, closed_at: at };
+  if (!by.length && t.status !== 'done') return;
   run(async () => {
-    await Store.setTask(t.id, by.length ? { status: 'done', done_by: by, ...when } : { status: 'skipped', done_by: [], closed_on: t.due, closed_at: at });
-    toast(`${chore(t).name}: ${by.length ? say(by) : 'not needed'}.`);
+    if (by.length) await Store.setTask(t.id, { status: 'done', done_by: by, ...(t.status === 'done' ? {} : { closed_on: t.due, closed_at: at }) });
+    else await reopen(t, { who: null, helpers: [], how: null });
+    toast(`${chore(t).name}: ${by.length ? 'done by ' + say(by) : 'still needs doing'}.`);
   });
 }
 
@@ -271,10 +278,8 @@ const acts = {
     const t = D.tasks.find(t => t.id === id), on = L.team(t);
     sheet(`<form id="df" data-id="${id}"><h2>Who did it?</h2><p>${esc(chore(t).name)}. Pick one or more.</p>${picker(on.length ? [] : [me])}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Mark done</button></div></form>`);
   },
-  undo(id) {
-    id = id || undoId; $('toast').hidden = true;
-    run(async () => { await Store.delTasks(D.tasks.filter(t => t.slot === 'after:' + id && t.status === 'open').map(t => t.id)); await Store.setTask(id, { status: 'open', done_by: [], closed_on: null, closed_at: null }); });
-  },
+  undo(id) { id = id || undoId; $('toast').hidden = true; shut(); const t = D.tasks.find(t => t.id === id); run(() => reopen(t)); },
+  notneeded(id) { const t = D.tasks.find(t => t.id === id); shut(); run(async () => { await Store.setTask(id, { status: 'skipped', done_by: [], closed_on: today(), closed_at: new Date().toISOString() }); toast(`${chore(t).name}: not needed.`); }); },
   claim(id) {
     shut();
     const t = D.tasks.find(t => t.id === id), c = chore(t), d = DAYS[L.dow(t.due)];
@@ -300,7 +305,7 @@ const acts = {
   skiplateyes() { const n = lateOnes(); shut(); run(() => Promise.all(n.map(skip))); },
   past(id) {
     const t = D.tasks.find(t => t.id === id), on = t.status === 'done' ? t.done_by : [];
-    sheet(`<form id="pf" data-id="${id}"><h2>${esc(chore(t).name)}</h2><p class="mut">${day(t.due)}</p><h3>Who did it?</h3><p class="mut">Pick one or more. Leave blank if nobody did or you can't remember.</p>${picker(on)}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>`);
+    sheet(`<form id="pf" data-id="${id}"><h2>${esc(chore(t).name)}</h2><p class="mut">${day(t.due)}</p><div class="opts">${b('undo', id, 'Still needs doing', '', 'type="button"')}${isAdmin() && t.status !== 'skipped' ? b('notneeded', id, 'Not needed', '', 'type="button"') : ''}</div><h3>Who did it?</h3><p class="mut">Pick one or more.${t.status === 'done' ? ' If nobody did, untick everyone and it goes back on the list.' : ''}</p>${picker(on)}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>`);
   },
   popup() { K = { i: 0 }; kiosk(); },
   k(v) { const [key, val] = v.split('='); kset({ [key]: val }); },
