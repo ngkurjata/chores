@@ -33,7 +33,10 @@ button.wide{width:100%;margin-top:12px}button:disabled{opacity:.5}
 .g3 .av,.g4 .av{width:17px;height:17px;font-size:10px}.g3 .av:nth-child(1){left:8.5px;top:0}.g3 .av:nth-child(2),.g4 .av:nth-child(3){left:0;bottom:0}.g3 .av:nth-child(3),.g4 .av:nth-child(4){right:0;bottom:0}.g4 .av:nth-child(1){left:0;top:0}.g4 .av:nth-child(2){right:0;top:0}
 .pick{cursor:pointer}.pick input[type=checkbox]{width:26px;height:26px;min-height:0;padding:0;margin:0 4px;flex:none;accent-color:var(--band)}.pick:has(:checked){background:light-dark(#eceef3,#272a35);margin:0 -10px;padding-left:10px;padding-right:10px}
 #wf .acts,#pf .acts,#df .acts{position:sticky;bottom:-24px;background:var(--bg);margin:12px -16px -24px;padding:12px 16px 24px}
+.drag{width:34px;min-height:48px;margin:0 -8px 0 -14px;padding:0!important;border:0;background:none;color:var(--mut);font-size:22px;font-weight:400;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .row.mine{background:light-dark(#eceef3,#272a35);margin:0 -10px;padding-left:10px;padding-right:10px}
+.row.dragging,.row.mine.dragging{position:relative;z-index:5;background:var(--bg);border-radius:10px;border-bottom-color:transparent;box-shadow:0 10px 26px #0004}.dragging .drag{cursor:grabbing;color:var(--acc)}
+.dropslot{position:absolute;z-index:1;pointer-events:none;border:2px dashed var(--acc);border-radius:10px;background:color-mix(in srgb,var(--acc) 10%,transparent);transition:top .16s ease}body.sorting{user-select:none;-webkit-user-select:none}
 .row.done>.face,.row.off>.face,.row.done>.grp,.row.off>.grp,.row.done>.av,.row.done>div,.row.off>.av,.row.off>div{opacity:.55}.day{margin-bottom:26px}.day h2{position:sticky;top:calc(var(--bar,68px) - 1px);z-index:2;background:var(--bg);font-size:20px;font-weight:700;color:var(--acc);border-bottom:2px solid currentColor;margin:0 -10px 4px;padding:14px 10px 8px}#past h2{color:var(--mut)}
 .float{position:fixed;left:50%;transform:translateX(-50%);z-index:3;min-height:50px;border-radius:99px;padding:6px 24px;box-shadow:0 3px 14px #0005;white-space:nowrap}#jump{top:calc(var(--bar,68px) + 62px);min-height:44px;color:var(--acc)}#add{bottom:calc(72px + env(safe-area-inset-bottom));background:var(--band);border-color:var(--band);color:#fff;font-size:17px}
 .row.done b{text-decoration:line-through;color:var(--mut)}
@@ -68,6 +71,6 @@ dialog #toast{bottom:auto;top:16px}#toast[hidden]{display:none}#toast button{fle
 <div id="toast" role="status" hidden></div>
 <!--SCRIPTS-->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="logic.js?v=42"></script><script src="store.js?v=42"></script><script src="app.js?v=42"></script>
+<script src="logic.js?v=43"></script><script src="store.js?v=43"></script><script src="app.js?v=43"></script>
 <!--/SCRIPTS-->
 </body></html>

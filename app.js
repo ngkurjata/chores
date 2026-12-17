@@ -75,7 +75,9 @@ function toast(msg, undo, more) {
 const sheet = (h, small) => { document.body.append(toastEl); $('dlg').className = small ? 'pop' : ''; $('dlg').innerHTML = h; if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; };
 const shut = () => { document.body.append(toastEl); if ($('dlg').open) $('dlg').close(); };
 
-const row = (t, meta, btn, cls, face) => `<div class="row ${cls || ''}">${face || faces(t.status === 'done' ? t.done_by : L.team(t))}<div><b>${esc(chore(t).name)}</b><span class="mut">${meta}</span></div>${btn || ''}</div>`;
+// Today's and upcoming rows have a handle for dragging them into the order of the day.
+const grip = t => (t.status === 'done' ? t.closed_on : t.due) >= today() ? `<button class="drag" aria-label="Move ${esc(chore(t).name)} up or down">≡</button>` : '';
+const row = (t, meta, btn, cls, face) => `<div class="row ${cls || ''}" data-t="${t.id}">${grip(t)}${face || faces(t.status === 'done' ? t.done_by : L.team(t))}<div><b>${esc(chore(t).name)}</b><span class="mut">${meta}</span></div>${btn || ''}</div>`;
 const b = (a, id, text, cls, more) => `<button data-a="${a}" data-id="${esc(id)}" class="${cls || ''}" ${more || ''}>${text}</button>`;
 
 // Takes a skipped or not-done row off the schedule. The record stays so the day isn't filled in again.
@@ -127,6 +129,7 @@ const views = {
 };
 
 function render() {
+  if (dragging) { waiting = true; return; } // never redraw under someone's finger
   if (!me) { $('nav').hidden = $('me').hidden = $('late').hidden = $('add').hidden = $('jump').hidden = true; $('title').textContent = 'Who are you?'; $('sub').textContent = 'This phone will remember.'; $('main').innerHTML = names().map(p => b('iam', p, esc(p), 'wide')).join(''); return; }
   $('title').innerHTML = `${{ schedule: 'Schedule', chores: 'Chores' }[tab]}<span class="ver">v${VER}</span>`; $('sub').textContent = '';
   $('me').hidden = $('nav').hidden = false; $('me').innerHTML = av(me) + esc(me);
@@ -137,7 +140,9 @@ function render() {
   $('late').hidden = !late.length;
   $('late').innerHTML = late.length ? `<div><div class="lhead"><h2>Past due</h2></div>${late.map(line).join('')}</div>` : '';
   $('late').scrollTop = inner;
+  const held = document.activeElement?.matches?.('.drag') && document.activeElement.closest('.row').dataset.t;
   $('main').innerHTML = views[tab]();
+  if (held) $('main').querySelector(`[data-t="${held}"] .drag`)?.focus({ preventScroll: true });
   document.documentElement.style.setProperty('--bar', barHeight() + 'px');
   if ($('now')) { scrollBy(0, jump ? offToday() : gap() - was); jump = false; }
   showJump();
@@ -156,6 +161,67 @@ addEventListener('scroll', showJump, { passive: true });
 
 // Past due stays until it's marked done or skipped.
 const lateOnes = () => open().filter(t => t.due < today() && !daily(t));
+// Drag to reorder, the same way as the dinner planner's grocery list: the row follows the finger, a dashed slot shows where it lands.
+let dragging = null, waiting = false;
+function placeSlot() {
+  const { row, slot, dy } = dragging, r = row.getBoundingClientRect(), w = row.offsetWidth, h = row.offsetHeight;
+  Object.assign(slot.style, { top: r.top + scrollY - dy - (r.height - h) / 2 + 'px', left: r.left + scrollX + (r.width - w) / 2 + 'px', width: w + 'px', height: h + 'px' });
+}
+function slide(el, fn) {
+  const a = el.getBoundingClientRect().top; fn(); const d = a - el.getBoundingClientRect().top; if (!d) return;
+  el.style.transition = 'none'; el.style.transform = `translateY(${d}px)`; el.offsetHeight; el.style.transition = 'transform .16s ease'; el.style.transform = '';
+}
+const buzz = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (e) {} };
+const near = (row, way) => { const x = row[way]; return x && x.matches('.row') ? x : null; };
+document.addEventListener('pointerdown', e => {
+  const grip = e.target.closest('.drag'); if (!grip || dragging || e.button) return;
+  e.preventDefault(); const row = grip.closest('.row'), slot = document.createElement('div'); slot.className = 'dropslot'; document.body.append(slot);
+  dragging = { row, slot, id: e.pointerId, startY: e.pageY, dy: 0 }; row.classList.add('dragging'); document.body.classList.add('sorting');
+  grip.setPointerCapture(e.pointerId); placeSlot(); buzz(8);
+});
+document.addEventListener('pointermove', e => {
+  if (!dragging || e.pointerId !== dragging.id) return;
+  e.preventDefault(); const { row } = dragging;
+  if (e.clientY < barHeight() + 60) scrollBy(0, -12); else if (e.clientY > innerHeight - 130) scrollBy(0, 12);
+  let dy = e.clientY + scrollY - dragging.startY, moved = false;
+  for (let i = 0; i < 30; i++) {
+    const prev = near(row, 'previousElementSibling'), next = near(row, 'nextElementSibling');
+    if (next && dy > next.offsetHeight / 2) { const h = next.offsetHeight; slide(next, () => row.before(next)); dragging.startY += h; dy -= h; moved = true; }
+    else if (prev && dy < -prev.offsetHeight / 2) { const h = prev.offsetHeight; slide(prev, () => row.after(prev)); dragging.startY -= h; dy += h; moved = true; }
+    else break;
+  }
+  dragging.dy = dy; row.style.transform = `translateY(${dy}px) scale(1.02)`; placeSlot(); if (moved) buzz(5);
+}, { passive: false });
+function drop(e) {
+  if (!dragging || e.pointerId !== dragging.id) return;
+  const { row, slot } = dragging; slot.remove(); document.body.classList.remove('sorting'); row.style.transform = ''; row.classList.remove('dragging'); dragging = null;
+  if (!saveOrder(row) && waiting) { waiting = false; render(); }
+}
+document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
+// The same thing from a keyboard: arrow keys on the handle.
+document.addEventListener('keydown', e => {
+  const way = { ArrowUp: 'previousElementSibling', ArrowDown: 'nextElementSibling' }[e.key], row = way && e.target.closest('.drag')?.closest('.row'); if (!row) return;
+  e.preventDefault(); const x = near(row, way); if (!x) return;
+  e.key === 'ArrowUp' ? x.before(row) : x.after(row); e.target.focus(); saveOrder(row);
+});
+// Give the moved chore a place between its new neighbours. A regular chore keeps that place every day; a one-time chore just has its own.
+function saveOrder(row) {
+  const list = [...row.parentNode.querySelectorAll('.row')].map(x => D.tasks.find(t => t.id === x.dataset.t)), p = list.map(pos), i = list.findIndex(t => t.id === row.dataset.t);
+  if (!list.every(Boolean) || p.every((x, k) => !k || x >= p[k - 1])) return false;
+  const a = p[i - 1], z = p[i + 1]; p[i] = a === undefined ? z - 10 : z === undefined ? a + 10 : (a + z) / 2;
+  for (let k = 1; k < p.length; k++) if (p[k] <= p[k - 1]) p[k] = p[k - 1] + .001;
+  const saves = [];
+  list.forEach((t, k) => {
+    if (pos(t) === p[k]) return;
+    if (extra(t)) { t.sort = p[k]; saves.push(() => Store.setTask(t.id, { sort: p[k] })); return; }
+    const c = chore(t); c.sort = p[k]; saves.push(() => Store.setChore(c.id, { sort: p[k] }));
+    if (t.sort != null) { t.sort = null; saves.push(() => Store.setTask(t.id, { sort: null })); }
+  });
+  waiting = false; render();
+  run(async () => { for (const f of saves) await f(); if (!extra(list[i])) toast(`${chore(list[i]).name} moved. Every day will follow this order.`); });
+  return true;
+}
+
 // Put a closed chore back on the list. If it was due before today, that means pinned under Past due.
 async function reopen(t, patch) {
   await Store.delTasks(D.tasks.filter(x => x.slot === 'after:' + t.id && x.status === 'open').map(x => x.id));

@@ -1,5 +1,5 @@
 // Keeps the app opening when the signal is weak. Data always comes from Supabase.
-const CACHE = 'chores-v42', SHELL = ['./', 'index.html', 'logic.js?v=42', 'store.js?v=42', 'app.js?v=42', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'chores-v43', SHELL = ['./', 'index.html', 'logic.js?v=43', 'store.js?v=43', 'app.js?v=43', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 // Only clears this app's old caches: the dinner planner shares the same web address.
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('chores-') && x !== CACHE).map(x => caches.delete(x))))); self.clients.claim(); });

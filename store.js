@@ -28,6 +28,7 @@
       return ok(await q.select('id')).length > 0;
     },
     async delTasks(ids) { if (ids.length) ok(await sb.from('chore_tasks').delete().in('id', ids).eq('status', 'open')); },
+    async setChore(id, patch) { ok(await sb.from('chores').update(patch).eq('id', id)); },
     async saveChore(c) { return ok(await sb.from('chores').upsert(c).select())[0]; },
     onChange(fn) {
       sb.channel('chores').on('postgres_changes', { event: '*', schema: 'public', table: 'chores' }, fn)
