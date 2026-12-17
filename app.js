@@ -103,7 +103,7 @@ const views = {
     let h = `<section id="past"><p class="mut">${past.length ? 'The last week. Tap a circle to change who did it.' : 'Finished chores will show up here.'}</p>${group(past, when, pastLine)}</section><section id="now">`;
     const now = next.filter(t => t.due === T);
     const list = [...now, ...doneToday].sort((a, b) => chore(a).sort - chore(b).sort);
-    h += dayBlock('Today', (list.map(t => t.status === 'done' || t.status === 'missed' ? pastLine(t) : line(t)).join('') || '<p class="mut">Nothing to do today.</p>') + b('popup', '', 'Something just came up', 'cta'));
+    h += dayBlock('Today', (list.map(t => t.status === 'done' || t.status === 'missed' ? pastLine(t) : line(t)).join('') || '<p class="mut">Nothing to do today.</p>'));
     h += group(next.filter(t => t.due > T), t => t.due, line);
     return h + (allDays ? '' : b('alldays', '', 'Show later chores', 'wide')) + '</section>';
   },
@@ -112,12 +112,12 @@ const views = {
       const next = c.freq === 'interval' && D.tasks.find(t => t.chore_id === c.id && t.status === 'open'), last = D.last.find(x => x.chore_id === c.id);
       return `${esc(freqText(c))}${c.who.length ? ' · ' + esc(whoText(c)) : ''}${next ? ` · Next: ${day(next.due)}` : ''}</span><span class="mut">${last ? `Last done: ${day(last.closed_on)}, ${esc(say(last.done_by))}` : 'Not done yet'}`;
     };
-    return (isAdmin() ? b('edit', '', 'Add a chore', 'pri wide') : '') + '<div style="height:8px"></div>' + D.chores.filter(c => c.active).map(c => `<div class="row"><div><b>${esc(c.name)}</b><span class="mut">${info(c)}</span></div>${isAdmin() ? b('edit', c.id, 'Edit') : ''}</div>`).join('');
+    return (isAdmin() ? b('edit', '', 'Add Regularly Occurring Chore', 'pri wide') : '') + '<div style="height:8px"></div>' + D.chores.filter(c => c.active).map(c => `<div class="row"><div><b>${esc(c.name)}</b><span class="mut">${info(c)}</span></div>${isAdmin() ? b('edit', c.id, 'Edit') : ''}</div>`).join('');
   }
 };
 
 function render() {
-  if (!me) { $('nav').hidden = $('me').hidden = $('late').hidden = true; $('title').textContent = 'Who are you?'; $('sub').textContent = 'This phone will remember.'; $('main').innerHTML = names().map(p => b('iam', p, esc(p), 'wide')).join(''); return; }
+  if (!me) { $('nav').hidden = $('me').hidden = $('late').hidden = $('add').hidden = $('jump').hidden = true; $('title').textContent = 'Who are you?'; $('sub').textContent = 'This phone will remember.'; $('main').innerHTML = names().map(p => b('iam', p, esc(p), 'wide')).join(''); return; }
   $('title').innerHTML = `${{ schedule: 'Schedule', chores: 'Chores' }[tab]}<span class="ver">v${VER}</span>`; $('sub').textContent = '';
   $('me').hidden = $('nav').hidden = false; $('me').innerHTML = av(me) + esc(me);
   $('tabs').innerHTML = [['schedule', 'Schedule'], ['chores', 'Chores']].map(([k, l]) => `<button data-a="tab" data-id="${k}" ${k === tab ? 'aria-current="page"' : ''}>${l}</button>`).join('');
@@ -140,7 +140,7 @@ function offToday() {
   const first = d.querySelector('.row:not(.done):not(.off)') || d.querySelector('.row,p');
   return first.getBoundingClientRect().top - barHeight() - d.querySelector('h2').offsetHeight;
 }
-const showJump = () => { $('jump').hidden = !me || tab !== 'schedule' || Math.abs(offToday()) <= 160; };
+const showJump = () => { $('add').hidden = !me || tab !== 'schedule'; $('jump').hidden = !me || tab !== 'schedule' || Math.abs(offToday()) <= 160; };
 addEventListener('resize', () => document.documentElement.style.setProperty('--bar', barHeight() + 'px'));
 addEventListener('scroll', showJump, { passive: true });
 
@@ -177,7 +177,7 @@ const checks = (name, list, on, type) => `<div class="seg">${list.map(([v, l]) =
 function editor(c) {
   const n = !c; c = c || { name: '', freq: 'days', days: [0, 1, 2, 3, 4, 5, 6], every_days: 7, who: [] };
   const cur = D.tasks.find(t => t.chore_id === c.id && t.status === 'open'), e = c.every_days || 7, u = e % 30 === 0 ? 30 : e % 7 === 0 ? 7 : 1;
-  sheet(`<form id="cf" data-id="${esc(c.id || '')}"><h2>${n ? 'Add a chore' : 'Edit chore'}</h2>
+  sheet(`<form id="cf" data-id="${esc(c.id || '')}"><h2>${n ? 'Add Regularly Occurring Chore' : 'Edit chore'}</h2>
   <label class="lbl" for="cn">Chore</label><input id="cn" name="name" maxlength="80" required value="${esc(c.name)}" autocomplete="off">
   <span class="lbl">How often</span>${checks('freq', [['days', 'On set days'], ['interval', 'Every so often'], ['ondemand', 'When needed']], v => v === c.freq, 'radio')}
   <div class="f-days">${checks('days', DAYS.map((d, i) => [i, d]), v => c.freq !== 'days' || c.days.includes(v))}</div>
@@ -229,7 +229,7 @@ function saveTeam(f) {
   });
 }
 
-// "Something just came up": what needs doing, then when. It goes on once, open for anyone to take.
+// "+ Chore": what needs doing, then when. It goes on once, open for anyone to take.
 let K = null;
 const kask = {
   what: () => ['What needs doing?', `<form id="kf"><input name="name" maxlength="80" required autofocus autocomplete="off" aria-label="What needs doing?" value="${esc(K.name || '')}"><button class="pri wide">Next</button></form>`
