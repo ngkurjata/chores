@@ -229,53 +229,31 @@ function saveTeam(f) {
   });
 }
 
-// "Something just came up": one question per screen, big buttons, nothing saved until the last answer.
+// "Something just came up": what needs doing, then when. It goes on once, open for anyone to take.
 let K = null;
-const picked = () => D.chores.find(c => c.id === K.pick);
-const ksteps = () => {
-  const n = K.pick === 'new', c = !n && K.pick && picked();
-  return ['pick', ...(n ? ['name'] : []), ...(n ? ['kind'] : []), ...(n && K.kind === 'repeat' ? ['often', ...(K.often === 'days' ? ['days'] : K.often === 'every' ? ['every'] : [])] : []),
-    ...(n && K.kind === 'repeat' && K.often !== 'every' ? [] : ['when']), ...(c && c.who.length === 1 ? [] : ['who'])];
+const kask = {
+  what: () => ['What needs doing?', `<form id="kf"><input name="name" maxlength="80" required autofocus autocomplete="off" aria-label="What needs doing?" value="${esc(K.name || '')}"><button class="pri wide">Next</button></form>`
+    + D.chores.filter(c => c.active && c.freq === 'ondemand').map(c => `<button class="big" data-a="kwhat" data-id="${c.id}"><span>${esc(c.name)}</span></button>`).join('')],
+  when: () => ['When?', [today(), L.addDays(today(), 1)].map(d => `<button class="big" data-a="kwhen" data-id="${d}"><span>${day(d)}</span></button>`).join('')
+    + `<form id="kd"><label class="lbl" for="kdate">Another day</label><div class="two"><input type="date" id="kdate" name="due" required min="${today()}"><button class="pri">Add</button></div></form>`]
 };
-function kset(o) { Object.assign(K, o); K.i++; K.i < ksteps().length ? kiosk() : ksave(); }
-const big = (v, title, note, face) => `<button class="big" data-a="k" data-id="${esc(v)}">${face || ''}<span>${title}${note ? `<small>${note}</small>` : ''}</span></button>`;
-const kform = (body, label) => `<form id="kf">${body}<button class="pri wide">${label || 'Next'}</button></form>`;
-const kviews = {
-  pick: () => ['What came up?', big('pick=new', 'Something new', "It's not on the list") + '<h3>From the list</h3>' + D.chores.filter(c => c.active).sort((a, b) => (b.freq === 'ondemand') - (a.freq === 'ondemand')).map(c => big('pick=' + c.id, esc(c.name), freqText(c))).join('')],
-  name: () => ['What needs doing?', kform(`<input name="name" maxlength="80" required autofocus autocomplete="off" aria-label="Chore name" placeholder="Such as clean the garage" value="${esc(K.name || '')}">`)],
-  kind: () => ['Just this once, or repeating?', big('kind=once', 'Just this once') + big('kind=repeat', 'Repeating', 'It goes on the chore list')],
-  often: () => ['How often?', big('often=daily', 'Every day') + big('often=days', 'Certain days of the week') + big('often=every', 'Every so often', 'Such as every 2 weeks')],
-  days: () => ['Which days?', kform(checks('days', DAYS.map((d, i) => [i, d]), v => (K.days || []).includes(v)))],
-  every: () => ['How often?', kform(`<div class="two"><input type="number" name="every" min="1" max="99" required value="${K.every || 2}" aria-label="Number"><select name="unit" aria-label="Unit">${[[1, 'days'], [7, 'weeks'], [30, 'months']].map(([v, l]) => `<option value="${v}" ${v === (K.unit || 7) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`)],
-  when: () => [K.kind === 'repeat' ? 'When is the first time?' : 'When does it need doing?', big('due=' + today(), 'Today') + big('due=' + L.addDays(today(), 1), 'Tomorrow') + `<h3>Another day</h3>` + kform(`<input type="date" name="due" required min="${today()}" aria-label="Date">`, 'Use this date')],
-  who: () => {
-    const c = picked(), rep = K.kind === 'repeat', can = !c || !c.who.length || c.who.includes(me);
-    return [rep ? 'Who does it each time?' : 'Who should do it?', big('who=', rep ? 'Anyone' : 'Leave it open', rep ? 'People sign up each time' : 'Anyone can take it', av(null)) + (can ? big('who=' + me, rep ? 'Always me' : "I'll do it", '', av(me)) : '')
-      + (!isAdmin() ? '' : rep ? '<h3>Or pick someone</h3>' + names().filter(p => p !== me).map(p => big('who=' + p, 'Always ' + esc(p), '', av(p))).join('') : '<h3>Or pick one or more</h3>' + kform(picker([]), 'Save'))];
-  }
-};
-function kiosk() {
-  const [title, body] = kviews[ksteps()[K.i]](), c = K.pick && K.i ? (K.pick === 'new' ? K.name : picked().name) : '';
-  sheet(`<div class="kiosk"><div class="kbar">${b('kback', '', K.i ? '← Back' : 'Cancel', 'link')}${K.i ? b('shut', '', 'Cancel', 'link') : ''}</div>${c ? `<p class="mut">${esc(c)}</p>` : ''}<h2>${title}</h2>${body}</div>`);
+function kiosk(step) {
+  const [title, body] = kask[step](), back = step === 'when';
+  sheet(`<div class="kiosk"><div class="kbar">${back ? b('kback', '', '← Back', 'link') : b('shut', '', 'Cancel', 'link')}${back ? b('shut', '', 'Cancel', 'link') : ''}</div>${back ? `<p class="mut">${esc(K.name)}</p>` : ''}<h2>${title}</h2>${body}</div>`);
 }
-function ksave() {
-  const k = K, who = k.who || null, T = today(), due = k.due || T; shut();
+function kname(name) { K.name = name.trim(); K.name ? kiosk('when') : toast('Type what needs doing.'); }
+function ksave(due) {
+  const name = K.name, slot = 'x' + Date.now(); let id; shut();
   run(async () => {
-    let c = D.chores.find(c => c.id === k.pick);
-    const rep = k.kind === 'repeat', helpers = k.helpers || [], how = !who ? null : who === me && !helpers.length ? 'signup' : 'admin';
-    if (rep) {
-      const every = k.often === 'every';
-      await Store.saveChore({ name: k.name, freq: every ? 'interval' : 'days', days: every ? [] : k.often === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : k.days, every_days: every ? k.every * k.unit : null, next_due: every ? due : null, who: who ? [who] : [], standing: {}, active: true, sort: Math.max(0, ...D.chores.map(x => x.sort)) + 10 });
-      return toast(`${k.name} is on the chore list.`);
-    }
-    // A one-off is a chore that never joins the list, so it shows up once and that's it.
-    if (!c) c = await Store.saveChore({ name: k.name, freq: 'ondemand', days: [], every_days: null, next_due: null, who: [], standing: {}, active: false, sort: 5 });
-    const own = c.who.length === 1 ? { who: c.who[0], helpers: [], how: 'default' } : { who, helpers, how };
+    // Typing the name of a chore that's already on the list uses that one. Otherwise it's a one-off that never joins the list.
+    const c = D.chores.find(c => c.active && c.name.toLowerCase() === name.toLowerCase()) || await Store.saveChore({ name, freq: 'ondemand', days: [], every_days: null, next_due: null, who: [], standing: {}, active: false, sort: 5 });
     // Something like sheets is already waiting for its next turn, so bring that one forward instead of adding a second.
     const wait = c.freq === 'interval' && D.tasks.find(t => t.chore_id === c.id && t.status === 'open');
-    if (wait) await Store.setTask(wait.id, { due, ...own }, 'open');
-    else await Store.addTasks([{ chore_id: c.id, slot: 'x' + Date.now(), due, ...own }]);
-    toast(`${c.name} is on the schedule for ${day(due).replace(/^T/, 't')}${own.who ? ', for ' + say(L.team(own).map(p => p === me ? 'you' : p)) : ''}.`);
+    if (wait) { await Store.setTask(wait.id, { due }, 'open'); id = wait.id; }
+    else await Store.addTasks([{ chore_id: c.id, slot, due, ...L.owner(c, due) }]);
+  }).then(() => {
+    const t = D.tasks.find(t => t.id === id || t.slot === slot); if (!t) return;
+    toast(`${chore(t).name} added for ${day(due).replace(/^(Today|Tomorrow)$/, m => m.toLowerCase())}.`, null, L.canSignUp(t, chore(t), me) ? b('claim', t.id, "I'll do it") : '');
   });
 }
 
@@ -328,9 +306,8 @@ const acts = {
     const t = D.tasks.find(t => t.id === id), on = t.status === 'done' ? t.done_by : [];
     sheet(`<form id="pf" data-id="${id}"><h2>${esc(chore(t).name)}</h2><p class="mut">${day(t.due)}</p><div class="opts">${daily(t) && t.due < today() ? '' : b('undo', id, 'Still needs doing', '', 'type="button"')}${isAdmin() && t.status !== 'skipped' ? b('notneeded', id, 'Skip', '', 'type="button"') : ''}</div><h3>Who did it?</h3><p class="mut">Pick one or more.${t.status === 'done' ? ' If nobody did, untick everyone.' : ''}</p>${picker(on)}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>`);
   },
-  popup() { K = { i: 0 }; kiosk(); },
-  k(v) { const [key, val] = v.split('='); kset({ [key]: val }); },
-  kback() { if (K.i) { K.i--; kiosk(); } else shut(); },
+  popup() { K = {}; kiosk('what'); },
+  kwhat(id) { kname(D.chores.find(c => c.id === id).name); }, kwhen(d) { ksave(d); }, kback() { kiosk('what'); },
   edit(id) { editor(D.chores.find(c => c.id === id)); },
   remove(id) { const c = D.chores.find(c => c.id === id); sheet(`<h2>Remove ${esc(c.name)}?</h2><p>It comes off everyone's list. What's already been done stays in the history.</p><div class="acts"><button data-a="shut">Keep it</button>${b('removeyes', id, 'Remove', 'pri')}</div>`); },
   removeyes(id) { const c = D.chores.find(c => c.id === id); shut(); run(async () => { await Store.saveChore({ ...c, active: false }); await Store.delTasks(D.tasks.filter(t => t.chore_id === id && t.status === 'open').map(t => t.id)); }); }
@@ -357,14 +334,8 @@ document.addEventListener('submit', async e => {
   if (f.id === 'mf') return moveTask(f.dataset.id, f.due.value);
   if (f.id === 'wf') return saveTeam(f);
   if (f.id === 'df') { const by = readPicks(f); if (!by.length) return toast('Pick who did it.'); shut(); return markDone(D.tasks.find(t => t.id === f.dataset.id), by); }
-  if (f.id === 'kf') {
-    const v = new FormData(f), st = ksteps()[K.i];
-    if (st === 'name') return v.get('name').trim() ? kset({ name: v.get('name').trim() }) : toast('Give it a name.');
-    if (st === 'days') return v.getAll('days').length ? kset({ days: v.getAll('days').map(Number) }) : toast('Pick at least one day.');
-    if (st === 'every') return kset({ every: Number(v.get('every')), unit: Number(v.get('unit')) });
-    if (st === 'who') { const on = readPicks(f); return on.length ? kset({ who: on[0], helpers: on.slice(1) }) : toast('Pick at least one person.'); }
-    return kset({ due: v.get('due') });
-  }
+  if (f.id === 'kf') return kname(f.elements.name.value);
+  if (f.id === 'kd') return ksave(f.due.value);
   if (f.id === 'lf') { try { await Store.signIn(f.email.value.trim(), f.password.value); await start(); } catch (x) { $('lerr').textContent = "That didn't work. Check the email and password."; } }
 });
 
