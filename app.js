@@ -47,7 +47,7 @@ function toast(msg, undo, more) {
   $('toast').innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button data-a="undo">Undo</button>' : '') + (more || ''); $('toast').hidden = false;
   toastT = setTimeout(() => $('toast').hidden = true, 7000);
 }
-const sheet = h => { document.body.append(toastEl); $('dlg').innerHTML = h; if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; };
+const sheet = (h, small) => { document.body.append(toastEl); $('dlg').className = small ? 'pop' : ''; $('dlg').innerHTML = h; if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; };
 const shut = () => { document.body.append(toastEl); if ($('dlg').open) $('dlg').close(); };
 
 const row = (t, meta, btn, cls, face) => `<div class="row ${cls || ''}">${face || faces(t.status === 'done' ? t.done_by : L.team(t))}<div><b>${esc(chore(t).name)}</b><span class="mut">${meta}</span></div>${btn || ''}</div>`;
@@ -257,11 +257,19 @@ const acts = {
   iam(p) { me = p; jump = true; ls.set('choresMe', p); if ($('dlg').open) shut(); render(); },
   whoami() { sheet('<h2>Who is using this phone?</h2>' + names().map(p => b('iam', p, esc(p), 'wide' + (p === me ? ' pri' : ''))).join('') + b('shut', '', 'Cancel', 'link wide')); },
   shut, alldays() { allDays = true; render(); }, today() { render(); scrollBy({ top: offToday(), behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }, up() { scrollBy({ top: -innerHeight * .7, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); },
+  // Someone's name is on it: just confirm. Only ask who when it's a no, or when nobody had it.
   done(id) {
     const t = D.tasks.find(t => t.id === id); if (!t) return; shut();
     const on = L.team(t);
     if (on.length === 1 && on[0] === me) return markDone(t, [me]);
-    sheet(`<form id="df" data-id="${id}"><h2>Who did it?</h2><p>${esc(chore(t).name)}. Pick one or more.</p>${picker(on.length > 1 ? on : [me])}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Mark done</button></div></form>`);
+    if (!on.length) return acts.whodid(id);
+    const they = say(on.includes(me) ? ['you', ...on.filter(p => p !== me)] : on);
+    sheet(`<h2>Did ${esc(they)} do it?</h2><p>${esc(chore(t).name)}${t.due === today() ? '' : ', ' + day(t.due).replace(/^[TY]/, m => day(t.due).includes(',') ? m : m.toLowerCase())}</p>${b('didit', id, 'Yes', 'pri wide')}${b('whodid', id, 'No, someone else', 'wide')}${b('shut', '', 'Cancel', 'link wide')}`, true);
+  },
+  didit(id) { const t = D.tasks.find(t => t.id === id); shut(); markDone(t, L.team(t)); },
+  whodid(id) {
+    const t = D.tasks.find(t => t.id === id), on = L.team(t);
+    sheet(`<form id="df" data-id="${id}"><h2>Who did it?</h2><p>${esc(chore(t).name)}. Pick one or more.</p>${picker(on.length ? [] : [me])}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Mark done</button></div></form>`);
   },
   undo(id) {
     id = id || undoId; $('toast').hidden = true;
