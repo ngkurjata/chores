@@ -82,7 +82,7 @@ const line = t => {
   const c = chore(t), wk = c.freq === 'days' && t.how === 'repeat' ? `, every ${DAYS[L.dow(t.due)]}` : '';
   const who = t.who ? esc(teamText(t)) + wk : c.who.length ? esc(whoText(c)) : t.due > T ? 'Open' : 'Nobody yet';
   const can = L.canSignUp(t, c, me);
-  const n = missedDays(t), second = isAdmin() ? (daily(t) ? b('skip', t.id, 'Skip', 'link') : b('move', t.id, 'Not now', 'link')) : '';
+  const n = missedDays(t), second = isAdmin() ? (daily(t) || extra(t) ? b('skip', t.id, 'Skip', 'link') : b('move', t.id, 'Not now', 'link')) : '';
   const main = t.due <= T ? second + b('done', t.id, 'Mark done') : second + (can ? b('claim', t.id, "I'll do it") : t.who && !isMine(t) ? b('help', t.id, "I'll help") : '');
   const tap = can && !isAdmin() ? 'claim' : 'more';
   const label = tap === 'claim' ? `Sign up for ${c.name}, ${day(t.due)}` : `${c.name}, ${day(t.due)}: ${t.who ? say(L.team(t)) : 'nobody yet'}. Change`;
@@ -305,7 +305,7 @@ const acts = {
     if (solo && c.freq === 'days' && !extra(t) && t.due > T) own.push(t.how === 'repeat' ? opt('norepeat', `Stop every ${d}`) : opt('repeat', `Make it every ${d}`));
     if (!mine) own.push(t.who ? opt('help', "I'll help") : opt('claim', "I'll do it"));
     if (mine && t.due >= T && (t.who !== me || t.how === 'signup' || t.how === 'repeat')) own.push(opt('drop', "I can't do it"));
-    if (isAdmin()) own.push(daily(t) ? opt('skip', 'Skip') : opt('move', 'Not now'));
+    if (isAdmin()) own.push(...(extra(t) ? [opt('move', 'Move to another day'), opt('skip', 'Skip')] : [daily(t) ? opt('skip', 'Skip') : opt('move', 'Not now')]));
     const top = `<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)}${t.who ? ' · ' + esc(say(L.team(t))) : ''}</p><div class="opts">${own.join('')}</div>`;
     sheet(isAdmin() ? `<form id="wf" data-id="${id}">${top}<h3>Who's doing it?</h3><p class="mut">Pick one or more.</p>${picker(L.team(t))}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>` : top + b('shut', '', 'Close', 'wide'));
   },
