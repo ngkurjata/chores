@@ -96,6 +96,10 @@ const line = t => {
   return row(t, (t.due < T ? day(t.due) + ' · ' : '') + who + (movedFrom(t) ? ` · moved from ${day(movedFrom(t))}` : '') + (n ? ` · <span class="late">missed ${n === 1 ? 'yesterday' : n + ' days'}</span>` : ''), main, isMine(t) ? 'mine' : '', b(tap, t.id, faces(L.team(t)), 'face', `aria-label="${esc(label)}"`));
 };
 
+// The Chores tab has its own order, so tidying it never changes the order of the day.
+const place = c => c.list_sort ?? c.sort;
+const listed = () => D.chores.filter(c => c.active).sort((a, b) => place(a) - place(b));
+
 const views = {
   // Earlier days sit above #now. Today opens at the top, in the order of the day, with done chores crossed off in place.
   schedule() {
@@ -124,7 +128,7 @@ const views = {
     return h + (allDays ? '' : b('alldays', '', 'Show later chores', 'wide')) + '</section>';
   },
   chores() {
-    return '<div style="height:8px"></div>' + D.chores.filter(c => c.active).map(c => `<div class="row"><div><b>${esc(c.name)}</b><span class="mut">${esc(freqText(c))}${c.who.length ? ' · ' + esc(c.who.join(' or ')) : ''}</span></div>${isAdmin() ? b('edit', c.id, 'Edit') : ''}</div>`).join('');
+    return '<div style="height:8px"></div>' + listed().map(c => `<div class="row" data-c="${c.id}">${isAdmin() ? `<button class="drag" aria-label="Move ${esc(c.name)} up or down">≡</button>` : ''}<div><b>${esc(c.name)}</b><span class="mut">${esc(freqText(c))}${c.who.length ? ' · ' + esc(c.who.join(' or ')) : ''}</span></div>${isAdmin() ? b('edit', c.id, 'Edit') : ''}</div>`).join('');
   }
 };
 
@@ -140,9 +144,9 @@ function render() {
   $('late').hidden = !late.length;
   $('late').innerHTML = late.length ? `<div><div class="lhead"><h2>Past due</h2></div>${late.map(line).join('')}</div>` : '';
   $('late').scrollTop = inner;
-  const held = document.activeElement?.matches?.('.drag') && document.activeElement.closest('.row').dataset.t;
+  const held = document.activeElement?.matches?.('.drag') && document.activeElement.closest('.row').dataset;
   $('main').innerHTML = views[tab]();
-  if (held) $('main').querySelector(`[data-t="${held}"] .drag`)?.focus({ preventScroll: true });
+  if (held) $('main').querySelector(`${held.t ? `[data-t="${held.t}"]` : `[data-c="${held.c}"]`} .drag`)?.focus({ preventScroll: true });
   document.documentElement.style.setProperty('--bar', barHeight() + 'px');
   if ($('now')) { scrollBy(0, jump ? offToday() : gap() - was); jump = false; }
   showJump();
@@ -204,12 +208,28 @@ document.addEventListener('keydown', e => {
   e.preventDefault(); const x = near(row, way); if (!x) return;
   e.key === 'ArrowUp' ? x.before(row) : x.after(row); e.target.focus(); saveOrder(row);
 });
-// Give the moved chore a place between its new neighbours. A regular chore keeps that place every day; a one-time chore just has its own.
-function saveOrder(row) {
-  const list = [...row.parentNode.querySelectorAll('.row')].map(x => D.tasks.find(t => t.id === x.dataset.t)), p = list.map(pos), i = list.findIndex(t => t.id === row.dataset.t);
-  if (!list.every(Boolean) || p.every((x, k) => !k || x >= p[k - 1])) return false;
+// Slot number i between its neighbours, nudging any ties apart.
+function fit(p, i) {
   const a = p[i - 1], z = p[i + 1]; p[i] = a === undefined ? z - 10 : z === undefined ? a + 10 : (a + z) / 2;
   for (let k = 1; k < p.length; k++) if (p[k] <= p[k - 1]) p[k] = p[k - 1] + .001;
+}
+// The first move on the Chores tab gives every chore its own place there, so later changes to the day leave the list alone.
+function saveList(row) {
+  const list = [...row.parentNode.querySelectorAll('.row')].map(x => D.chores.find(c => c.id === x.dataset.c)), p = list.map(place);
+  if (!list.every(Boolean) || p.every((x, k) => !k || x >= p[k - 1])) return false;
+  fit(p, list.findIndex(c => c.id === row.dataset.c));
+  const saves = list.map((c, k) => [c, p[k]]).filter(([c, x]) => c.list_sort !== x);
+  for (const [c, x] of saves) c.list_sort = x;
+  waiting = false; render();
+  run(() => Promise.all(saves.map(([c, x]) => Store.setChore(c.id, { list_sort: x }))));
+  return true;
+}
+// Give the moved chore a place between its new neighbours. A regular chore keeps that place every day; a one-time chore just has its own.
+function saveOrder(row) {
+  if (row.dataset.c) return saveList(row);
+  const list = [...row.parentNode.querySelectorAll('.row')].map(x => D.tasks.find(t => t.id === x.dataset.t)), p = list.map(pos), i = list.findIndex(t => t.id === row.dataset.t);
+  if (!list.every(Boolean) || p.every((x, k) => !k || x >= p[k - 1])) return false;
+  fit(p, i);
   const saves = [];
   list.forEach((t, k) => {
     if (pos(t) === p[k]) return;
