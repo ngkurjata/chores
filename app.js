@@ -232,8 +232,7 @@ function saveTeam(f) {
 // "+ Chore": what needs doing, then when. It goes on once, open for anyone to take.
 let K = null;
 const kask = {
-  what: () => ['What needs doing?', `<form id="kf"><input name="name" maxlength="80" required autofocus autocomplete="off" aria-label="What needs doing?" value="${esc(K.name || '')}"><button class="pri wide">Next</button></form>`
-    + D.chores.filter(c => c.active && c.freq === 'ondemand').map(c => `<button class="big" data-a="kwhat" data-id="${c.id}"><span>${esc(c.name)}</span></button>`).join('')],
+  what: () => ['What needs doing?', `<form id="kf"><input name="name" maxlength="80" required autofocus autocomplete="off" aria-label="What needs doing?" value="${esc(K.name || '')}"><button class="pri wide">Next</button></form>`],
   when: () => ['When?', [today(), L.addDays(today(), 1)].map(d => `<button class="big" data-a="kwhen" data-id="${d}"><span>${day(d)}</span></button>`).join('')
     + `<form id="kd"><label class="lbl" for="kdate">Another day</label><div class="two"><input type="date" id="kdate" name="due" required min="${today()}"><button class="pri">Add</button></div></form>`]
 };
@@ -307,7 +306,7 @@ const acts = {
     sheet(`<form id="pf" data-id="${id}"><h2>${esc(chore(t).name)}</h2><p class="mut">${day(t.due)}</p><div class="opts">${daily(t) && t.due < today() ? '' : b('undo', id, 'Still needs doing', '', 'type="button"')}${isAdmin() && t.status !== 'skipped' ? b('notneeded', id, 'Skip', '', 'type="button"') : ''}</div><h3>Who did it?</h3><p class="mut">Pick one or more.${t.status === 'done' ? ' If nobody did, untick everyone.' : ''}</p>${picker(on)}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>`);
   },
   popup() { K = {}; kiosk('what'); },
-  kwhat(id) { kname(D.chores.find(c => c.id === id).name); }, kwhen(d) { ksave(d); }, kback() { kiosk('what'); },
+  kwhen(d) { ksave(d); }, kback() { kiosk('what'); },
   edit(id) { editor(D.chores.find(c => c.id === id)); },
   remove(id) { const c = D.chores.find(c => c.id === id); sheet(`<h2>Remove ${esc(c.name)}?</h2><p>It comes off everyone's list. What's already been done stays in the history.</p><div class="acts"><button data-a="shut">Keep it</button>${b('removeyes', id, 'Remove', 'pri')}</div>`); },
   removeyes(id) { const c = D.chores.find(c => c.id === id); shut(); run(async () => { await Store.saveChore({ ...c, active: false }); await Store.delTasks(D.tasks.filter(t => t.chore_id === id && t.status === 'open').map(t => t.id)); }); }
