@@ -33,7 +33,16 @@ function missedDays(t) {
   const before = D.tasks.filter(x => x.chore_id === t.chore_id && daily(x) && x.due < t.due), last = before.filter(x => x.status === 'done' || x.status === 'skipped').map(x => x.due).sort().pop() || '';
   return before.filter(x => x.due > last).length;
 }
-const open = () => D.tasks.filter(t => t.status === 'open' && chore(t)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : chore(a).sort - chore(b).sort);
+// Place in the day: its own if it was added by hand, otherwise the chore's usual spot.
+const pos = t => t.sort ?? chore(t).sort;
+// The spot right before the first chore still to do on that day, or the end if everything is done.
+function nextSpot(due, skipId) {
+  const list = D.tasks.filter(t => chore(t) && t.id !== skipId && (t.status === 'done' ? t.closed_on : t.due) === due), open = list.filter(t => t.status === 'open').map(pos);
+  if (!open.length) return Math.max(0, ...list.map(pos)) + 10;
+  const n = Math.min(...open), before = list.map(pos).filter(x => x < n);
+  return before.length ? (Math.max(...before) + n) / 2 : n - 10;
+}
+const open = () => D.tasks.filter(t => t.status === 'open' && chore(t)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : pos(a) - pos(b));
 
 async function refresh() {
   D = await Store.load(today());
@@ -86,13 +95,13 @@ const views = {
     const T = today(), o = open(), end = L.addDays(T, 7);
     // Done chores sit on the day they were done. Missed and not-needed ones stay on the day they were due.
     const when = t => t.status === 'done' ? t.closed_on : t.due;
-    const past = D.tasks.filter(t => chore(t) && when(t) >= L.addDays(T, -7) && when(t) < T && (t.status !== 'open' || daily(t))).sort((a, b) => when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : chore(a).sort - chore(b).sort);
-    const doneToday = D.tasks.filter(t => chore(t) && when(t) === T && (t.status === 'done' || t.status === 'missed')).sort((a, b) => chore(a).sort - chore(b).sort);
+    const past = D.tasks.filter(t => chore(t) && when(t) >= L.addDays(T, -7) && when(t) < T && (t.status !== 'open' || daily(t))).sort((a, b) => when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : pos(a) - pos(b));
+    const doneToday = D.tasks.filter(t => chore(t) && when(t) === T && (t.status === 'done' || t.status === 'missed')).sort((a, b) => pos(a) - pos(b));
     const off = D.tasks.filter(t => { const c = chore(t); return c && t.status === 'skipped' && t.due >= T && (extra(t) || movedFrom(t) || (c.active && (c.freq !== 'days' || c.days.includes(L.dow(t.due))))); });
     // Each day is its own block, so its heading can stick below the bar until the next day pushes it away.
     const dayBlock = (title, body) => `<div class="day"><h2>${title}</h2>${body}</div>`;
     const group = (list, key, draw) => [...new Set(list.map(key))].map(d => dayBlock(day(d), list.filter(t => key(t) === d).map(draw).join(''))).join('');
-    const next = [...o, ...off].filter(t => t.due >= T && (allDays || t.due <= end)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : chore(a).sort - chore(b).sort);
+    const next = [...o, ...off].filter(t => t.due >= T && (allDays || t.due <= end)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : pos(a) - pos(b));
     const pastLine = t => {
       const off = t.status === 'skipped' || (t.status === 'missed' && !t.who);
       const face = off ? '<span class="av none">–</span>' : faces(t.status === 'done' ? t.done_by : L.team(t));
@@ -102,7 +111,7 @@ const views = {
     };
     let h = `<section id="past"><p class="mut">${past.length ? 'The last week. Tap a circle to change who did it.' : 'Finished chores will show up here.'}</p>${group(past, when, pastLine)}</section><section id="now">`;
     const now = next.filter(t => t.due === T);
-    const list = [...now, ...doneToday].sort((a, b) => chore(a).sort - chore(b).sort);
+    const list = [...now, ...doneToday].sort((a, b) => pos(a) - pos(b));
     h += dayBlock('Today', (list.map(t => t.status === 'done' || t.status === 'missed' ? pastLine(t) : line(t)).join('') || '<p class="mut">Nothing to do today.</p>'));
     h += group(next.filter(t => t.due > T), t => t.due, line);
     return h + (allDays ? '' : b('alldays', '', 'Show later chores', 'wide')) + '</section>';
@@ -153,7 +162,7 @@ async function reopen(t, patch) {
 }
 function moveTask(id, due) {
   const t = D.tasks.find(t => t.id === id); shut();
-  run(async () => { await Store.setTask(id, { due }, 'open') ? toast(`${chore(t).name} moved to ${day(due).replace(/^(Today|Tomorrow)$/, m => m.toLowerCase())}.`) : toast('Someone already changed that one.'); });
+  run(async () => { await Store.setTask(id, { due, ...(t.sort == null ? {} : { sort: nextSpot(due, id) }) }, 'open') ? toast(`${chore(t).name} moved to ${day(due).replace(/^(Today|Tomorrow)$/, m => m.toLowerCase())}.`) : toast('Someone already changed that one.'); });
 }
 function savePast(f) {
   const t = D.tasks.find(t => t.id === f.dataset.id), by = readPicks(f), at = new Date(t.due + 'T20:00:00').toISOString(); shut();
@@ -248,8 +257,8 @@ function ksave(due) {
     const c = D.chores.find(c => c.active && c.name.toLowerCase() === name.toLowerCase()) || await Store.saveChore({ name, freq: 'ondemand', days: [], every_days: null, next_due: null, who: [], standing: {}, active: false, sort: 5 });
     // Something like sheets is already waiting for its next turn, so bring that one forward instead of adding a second.
     const wait = c.freq === 'interval' && D.tasks.find(t => t.chore_id === c.id && t.status === 'open');
-    if (wait) { await Store.setTask(wait.id, { due }, 'open'); id = wait.id; }
-    else await Store.addTasks([{ chore_id: c.id, slot, due, ...L.owner(c, due) }]);
+    if (wait) { await Store.setTask(wait.id, { due, sort: nextSpot(due, wait.id) }, 'open'); id = wait.id; }
+    else await Store.addTasks([{ chore_id: c.id, slot, due, sort: nextSpot(due), ...L.owner(c, due) }]);
   }).then(() => {
     const t = D.tasks.find(t => t.id === id || t.slot === slot); if (!t) return;
     toast(`${chore(t).name} added for ${day(due).replace(/^(Today|Tomorrow)$/, m => m.toLowerCase())}.`, null, L.canSignUp(t, chore(t), me) ? b('claim', t.id, "I'll do it") : '');
