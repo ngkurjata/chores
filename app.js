@@ -77,7 +77,9 @@ const views = {
     const past = D.tasks.filter(t => chore(t) && when(t) >= L.addDays(T, -7) && when(t) < T && t.status !== 'open').sort((a, b) => when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : (a.status === 'skipped') - (b.status === 'skipped') || chore(a).sort - chore(b).sort);
     const doneToday = D.tasks.filter(t => chore(t) && when(t) === T && (t.status === 'done' || t.status === 'missed')).sort((a, b) => chore(a).sort - chore(b).sort);
     const off = D.tasks.filter(t => { const c = chore(t); return c && t.status === 'skipped' && t.due >= T && (extra(t) || movedFrom(t) || (c.active && (c.freq !== 'days' || c.days.includes(L.dow(t.due))))); });
-    const group = (list, key, title, draw) => { let last = '', h = ''; for (const t of list) { if (key(t) !== last) h += `<h2>${title(last = key(t))}</h2>`; h += draw(t); } return h; };
+    // Each day is its own block, so its heading can stick below the bar until the next day pushes it away.
+    const dayBlock = (title, body) => `<div class="day"><h2>${title}</h2>${body}</div>`;
+    const group = (list, key, draw) => [...new Set(list.map(key))].map(d => dayBlock(day(d), list.filter(t => key(t) === d).map(draw).join(''))).join('');
     const next = [...o, ...off].filter(t => t.due >= T && (allDays || t.due <= end)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : (a.status === 'skipped') - (b.status === 'skipped') || chore(a).sort - chore(b).sort);
     const pastLine = t => {
       const edit = t.status !== 'missed' || isAdmin(), off = t.status === 'skipped' || (t.status === 'missed' && !t.who);
@@ -86,13 +88,11 @@ const views = {
       const text = t.status === 'done' ? `Done by ${esc(say(t.done_by))}${time}` : t.status === 'skipped' ? 'Not needed' : 'Never happened' + (t.who ? ' · ' + esc(say(L.team(t))) : '');
       return row(t, text, edit && when(t) === T ? b('undo', t.id, 'Undo', 'link') : '', t.status === 'done' ? 'done' : 'off', edit ? b('past', t.id, face, 'face', `aria-label="Change who did ${esc(chore(t).name)}, ${day(when(t))}"`) : face);
     };
-    let h = `<section id="past"><p class="mut">${past.length ? 'The last week. Tap a circle to change who did it.' : 'Finished chores will show up here.'}</p>${group(past, when, day, pastLine)}</section><section id="now">`;
-    if (past.length && !ls.get('choresSeenPast-' + me)) h += b('up', '', "↑ Recently Completed", 'link');
+    let h = `<section id="past"><p class="mut">${past.length ? 'The last week. Tap a circle to change who did it.' : 'Finished chores will show up here.'}</p>${group(past, when, pastLine)}</section><section id="now">`;
     const now = next.filter(t => t.due === T), left = now.filter(t => t.status === 'open');
     const list = [...left, ...doneToday].sort((a, b) => chore(a).sort - chore(b).sort);
-    h += '<h2>Today</h2>' + (list.map(t => t.status === 'open' ? line(t) : pastLine(t)).join('') || '<p class="mut">Nothing to do today.</p>') + now.filter(t => t.status !== 'open').map(line).join('');
-    h += b('popup', '', 'Something just came up', 'cta');
-    h += group(next.filter(t => t.due > T), t => t.due, day, line);
+    h += dayBlock('Today', (list.map(t => t.status === 'open' ? line(t) : pastLine(t)).join('') || '<p class="mut">Nothing to do today.</p>') + now.filter(t => t.status !== 'open').map(line).join('') + b('popup', '', 'Something just came up', 'cta'));
+    h += group(next.filter(t => t.due > T), t => t.due, line);
     return h + (allDays ? '' : b('alldays', '', 'Show later chores', 'wide')) + '</section>';
   },
   chores() {
@@ -113,21 +113,23 @@ function render() {
   const gap = () => $('now').getBoundingClientRect().top - barHeight(), was = $('now') && !jump ? gap() : 0, inner = $('late').scrollTop;
   const late = tab === 'schedule' ? lateOnes() : [];
   $('late').hidden = !late.length;
-  $('late').innerHTML = late.length ? `<div><div class="lhead"><h2>Past due</h2>${isAdmin() && late.length > 1 ? b('skiplate', '', `Skip all ${late.length}`, 'link') : ''}</div>${late.map(line).join('')}</div>` : '';
+  $('late').innerHTML = late.length ? `<div><div class="lhead"><h2>Past due</h2></div>${late.map(line).join('')}</div>` : '';
   $('late').scrollTop = inner;
   $('main').innerHTML = views[tab]();
-  if ($('now')) { scrollBy(0, gap() - was); jump = false; }
+  document.documentElement.style.setProperty('--bar', barHeight() + 'px');
+  if ($('now')) { scrollBy(0, jump ? offToday() : gap() - was); jump = false; }
   showJump();
 }
 
 const barHeight = () => document.querySelector('header').offsetHeight;
-// How far the Today heading is from the top of the list.
-const offToday = () => $('now') ? $('now').querySelector('h2').getBoundingClientRect().top - barHeight() - 28 : 0;
-function showJump() {
-  // Once someone has scrolled up far enough to see a couple of finished rows, they don't need the hint again.
-  if (me && $('now') && $('past').querySelector('.row') && $('now').getBoundingClientRect().top - barHeight() > 130) ls.set('choresSeenPast-' + me, '1');
-  $('jump').hidden = !me || tab !== 'schedule' || Math.abs(offToday()) <= 160;
+// How far to scroll so the first chore still to do today sits right under the pinned Today heading.
+function offToday() {
+  const d = $('now')?.querySelector('.day'); if (!d) return 0;
+  const first = d.querySelector('.row:not(.done):not(.off)') || d.querySelector('.row,p');
+  return first.getBoundingClientRect().top - barHeight() - d.querySelector('h2').offsetHeight;
 }
+const showJump = () => { $('jump').hidden = !me || tab !== 'schedule' || Math.abs(offToday()) <= 160; };
+addEventListener('resize', () => document.documentElement.style.setProperty('--bar', barHeight() + 'px'));
 addEventListener('scroll', showJump, { passive: true });
 
 // Past due stays until it's marked done or skipped.
@@ -269,7 +271,7 @@ const acts = {
   tab(id) { tab = id; jump = true; render(); if (id !== 'schedule') scrollTo(0, 0); },
   iam(p) { me = p; jump = true; ls.set('choresMe', p); if ($('dlg').open) shut(); render(); },
   whoami() { sheet('<h2>Who is using this phone?</h2>' + names().map(p => b('iam', p, esc(p), 'wide' + (p === me ? ' pri' : ''))).join('') + b('shut', '', 'Cancel', 'link wide')); },
-  shut, alldays() { allDays = true; render(); }, today() { render(); scrollBy({ top: offToday(), behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }, up() { scrollBy({ top: -innerHeight * .7, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); },
+  shut, alldays() { allDays = true; render(); }, today() { render(); scrollBy({ top: offToday(), behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); },
   // Someone's name is on it: just confirm. Only ask who when it's a no, or when nobody had it.
   done(id) {
     const t = D.tasks.find(t => t.id === id); if (!t) return; shut();
@@ -312,8 +314,6 @@ const acts = {
   },
   skip(id) { const t = D.tasks.find(t => t.id === id); shut(); run(async () => { await skip(t) ? toast(`${chore(t).name}, ${day(t.due)}: not needed.`, id) : toast('Someone already changed that one.'); }); },
   missed(id) { const t = D.tasks.find(t => t.id === id); shut(); run(async () => { await Store.setTask(id, { status: 'missed', closed_on: today(), closed_at: new Date().toISOString() }, 'open') ? toast(`${chore(t).name}, ${day(t.due)}: never happened.`, id) : toast('Someone already changed that one.'); }); },
-  skiplate() { const n = lateOnes(); sheet(`<h2>Skip ${n.length} past-due chores?</h2><p>You can change any of them by scrolling up on the schedule.</p><div class="acts"><button data-a="shut">Cancel</button>${b('skiplateyes', '', 'Skip them', 'pri')}</div>`); },
-  skiplateyes() { const n = lateOnes(); shut(); run(() => Promise.all(n.map(skip))); },
   past(id) {
     const t = D.tasks.find(t => t.id === id), on = t.status === 'done' ? t.done_by : [];
     sheet(`<form id="pf" data-id="${id}"><h2>${esc(chore(t).name)}</h2><p class="mut">${day(t.due)}</p><div class="opts">${b('undo', id, 'Still needs doing', '', 'type="button"')}${isAdmin() && t.status !== 'skipped' ? b('notneeded', id, 'Not needed', '', 'type="button"') : ''}</div><h3>Who did it?</h3><p class="mut">Pick one or more.${t.status === 'done' ? ' If nobody did, untick everyone and it goes back on the list.' : ''}</p>${picker(on)}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>`);
