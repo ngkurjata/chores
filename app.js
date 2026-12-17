@@ -23,6 +23,8 @@ const freqText = c => c.freq === 'ondemand' ? 'When needed' : c.freq === 'interv
   : c.days.length === 7 ? 'Every day' : c.days.slice().sort().map(d => DAYS[d]).join(', ');
 const whoText = c => !c.who.length ? 'Anyone' : c.who.length === 1 ? 'Always ' + c.who[0] : c.who.join(' or ');
 const extra = t => t.slot.startsWith('x');
+// A daily chore that was rescheduled keeps its original day in its slot.
+const movedFrom = t => /^\d{4}-/.test(t.slot) && t.slot !== t.due ? t.slot : null;
 const open = () => D.tasks.filter(t => t.status === 'open' && chore(t)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : chore(a).sort - chore(b).sort);
 
 async function refresh() {
@@ -60,10 +62,10 @@ const line = t => {
   const c = chore(t), wk = c.freq === 'days' && t.how === 'repeat' ? `, every ${DAYS[L.dow(t.due)]}` : '';
   const who = t.who ? esc(teamText(t)) + wk : c.who.length ? esc(whoText(c)) : t.due > T ? 'Open' : 'Nobody yet';
   const can = L.canSignUp(t, c, me);
-  const main = t.due <= T ? (t.due < T && isAdmin() ? b('skip', t.id, 'Skip', 'link') : '') + b('done', t.id, 'Mark done') : can ? b('claim', t.id, "I'll do it") : t.who && !isMine(t) ? b('help', t.id, "I'll help", 'link') : '';
+  const main = t.due <= T ? b('done', t.id, 'Mark done') : can ? b('claim', t.id, "I'll do it") : t.who && !isMine(t) ? b('help', t.id, "I'll help", 'link') : '';
   const tap = can && !isAdmin() ? 'claim' : 'more';
   const label = tap === 'claim' ? `Sign up for ${c.name}, ${day(t.due)}` : `${c.name}, ${day(t.due)}: ${t.who ? say(L.team(t)) : 'nobody yet'}. Change`;
-  return row(t, (t.due < T ? day(t.due) + ' · ' : '') + who, main, isMine(t) ? 'mine' : '', b(tap, t.id, faces(L.team(t)), 'face', `aria-label="${esc(label)}"`));
+  return row(t, (t.due < T ? day(t.due) + ' · ' : '') + who + (movedFrom(t) ? ` · moved from ${day(movedFrom(t))}` : '') + (t.due < T && isAdmin() ? `</span><span class="pdo">${b('skip', t.id, 'Skip', 'link')}${b('move', t.id, 'Reschedule', 'link')}` : ''), main, isMine(t) ? 'mine' : '', b(tap, t.id, faces(L.team(t)), 'face', `aria-label="${esc(label)}"`));
 };
 
 const views = {
@@ -74,7 +76,7 @@ const views = {
     const when = t => t.status === 'done' ? t.closed_on : t.due;
     const past = D.tasks.filter(t => chore(t) && when(t) >= L.addDays(T, -7) && when(t) < T && t.status !== 'open').sort((a, b) => when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : (a.status === 'skipped') - (b.status === 'skipped') || chore(a).sort - chore(b).sort);
     const doneToday = D.tasks.filter(t => chore(t) && when(t) === T && (t.status === 'done' || t.status === 'missed')).sort((a, b) => chore(a).sort - chore(b).sort);
-    const off = D.tasks.filter(t => { const c = chore(t); return c && t.status === 'skipped' && t.due >= T && (extra(t) || (c.active && (c.freq !== 'days' || c.days.includes(L.dow(t.due))))); });
+    const off = D.tasks.filter(t => { const c = chore(t); return c && t.status === 'skipped' && t.due >= T && (extra(t) || movedFrom(t) || (c.active && (c.freq !== 'days' || c.days.includes(L.dow(t.due))))); });
     const group = (list, key, title, draw) => { let last = '', h = ''; for (const t of list) { if (key(t) !== last) h += `<h2>${title(last = key(t))}</h2>`; h += draw(t); } return h; };
     const next = [...o, ...off].filter(t => t.due >= T && (allDays || t.due <= end)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : (a.status === 'skipped') - (b.status === 'skipped') || chore(a).sort - chore(b).sort);
     const pastLine = t => {
@@ -135,6 +137,10 @@ async function reopen(t, patch) {
   await Store.delTasks(D.tasks.filter(x => x.slot === 'after:' + t.id && x.status === 'open').map(x => x.id));
   await Store.setTask(t.id, { status: 'open', done_by: [], closed_on: null, closed_at: null, ...patch });
 }
+function moveTask(id, due) {
+  const t = D.tasks.find(t => t.id === id); shut();
+  run(async () => { await Store.setTask(id, { due }, 'open') ? toast(`${chore(t).name} moved to ${day(due).replace(/^(Today|Tomorrow)$/, m => m.toLowerCase())}.`) : toast('Someone already changed that one.'); });
+}
 function savePast(f) {
   const t = D.tasks.find(t => t.id === f.dataset.id), by = readPicks(f), at = new Date(t.due + 'T20:00:00').toISOString(); shut();
   if (!by.length && t.status !== 'done') return;
@@ -179,7 +185,7 @@ async function saveChore(f) {
   shut();
   await run(async () => {
     const s = await Store.saveChore(c), mine = D.tasks.filter(t => t.chore_id === s.id && t.status === 'open' && t.due >= T);
-    const gone = mine.filter(t => !extra(t) && (old.freq !== freq || (freq === 'days' && !days.includes(L.dow(t.due)))));
+    const gone = mine.filter(t => !extra(t) && !movedFrom(t) && (old.freq !== freq || (freq === 'days' && !days.includes(L.dow(t.due)))));
     await Store.delTasks(gone.map(t => t.id));
     for (const t of mine.filter(t => !gone.includes(t))) {
       const patch = {};
@@ -279,6 +285,11 @@ const acts = {
     sheet(`<form id="df" data-id="${id}"><h2>Who did it?</h2><p>${esc(chore(t).name)}. Pick one or more.</p>${picker(on.length ? [] : [me])}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Mark done</button></div></form>`);
   },
   undo(id) { id = id || undoId; $('toast').hidden = true; shut(); const t = D.tasks.find(t => t.id === id); run(() => reopen(t)); },
+  move(id) {
+    const t = D.tasks.find(t => t.id === id), T = today(), to = d => `<button data-a="moveto" data-id="${id}" data-d="${d}" class="wide">${day(d)}</button>`;
+    sheet(`<form id="mf" data-id="${id}"><h2>Move to when?</h2><p>${esc(chore(t).name)}</p>${[T, L.addDays(T, 1)].filter(d => d !== t.due).map(to).join('').replaceAll('<button', '<button type="button"')}<label class="lbl" for="md">Or another day</label><div class="two"><input type="date" id="md" name="due" required min="${T}"><button class="pri">Move</button></div>${b('shut', '', 'Cancel', 'link wide', 'type="button"')}</form>`, true);
+  },
+  moveto(id, el) { moveTask(id, el.dataset.d); },
   notneeded(id) { const t = D.tasks.find(t => t.id === id); shut(); run(async () => { await Store.setTask(id, { status: 'skipped', done_by: [], closed_on: today(), closed_at: new Date().toISOString() }); toast(`${chore(t).name}: not needed.`); }); },
   claim(id) {
     shut();
@@ -295,7 +306,7 @@ const acts = {
     if (!mine) own.push(t.who ? opt('help', "I'll help") : opt('claim', "I'll do it"));
     if (mine && t.due >= T && (t.who !== me || t.how === 'signup' || t.how === 'repeat')) own.push(opt('drop', "I can't do it"));
     if (isAdmin() && t.due <= T) own.push(opt('missed', 'Never happened'));
-    if (isAdmin()) own.push(opt('skip', 'Skip it'));
+    if (isAdmin()) own.push(opt('move', 'Reschedule'), opt('skip', 'Skip it'));
     const top = `<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)}${t.who ? ' · ' + esc(say(L.team(t))) : ''}</p><div class="opts">${own.join('')}</div>`;
     sheet(isAdmin() ? `<form id="wf" data-id="${id}">${top}<h3>Who's doing it?</h3><p class="mut">Pick one or more.</p>${picker(L.team(t))}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>` : top + b('shut', '', 'Close', 'wide'));
   },
@@ -333,6 +344,7 @@ document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'cf') return saveChore(f);
   if (f.id === 'pf') return savePast(f);
+  if (f.id === 'mf') return moveTask(f.dataset.id, f.due.value);
   if (f.id === 'wf') return saveTeam(f);
   if (f.id === 'df') { const by = readPicks(f); if (!by.length) return toast('Pick who did it.'); shut(); return markDone(D.tasks.find(t => t.id === f.dataset.id), by); }
   if (f.id === 'kf') {
