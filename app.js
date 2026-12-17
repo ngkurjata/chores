@@ -183,7 +183,7 @@ const checks = (name, list, on, type) => `<div class="seg">${list.map(([v, l]) =
 
 function editor(c) {
   const last = D.last.find(x => x.chore_id === c.id), cur = D.tasks.find(t => t.chore_id === c.id && t.status === 'open'), e = c.every_days || 7, u = e % 30 === 0 ? 30 : e % 7 === 0 ? 7 : 1;
-  sheet(`<form id="cf" data-id="${esc(c.id)}"><h2>Edit chore</h2>${`<p class="mut">${last ? `Last done: ${day(last.closed_on)}, ${esc(say(last.done_by))}` : 'Not done yet'}</p>`}
+  sheet(`<form id="cf" data-id="${esc(c.id)}"><h2>Edit “${esc(c.name)}”</h2>${`<p class="mut">${last ? `Last done: ${day(last.closed_on)}, ${esc(say(last.done_by))}` : 'Not done yet'}</p>`}
   <label class="lbl" for="cn">Chore</label><input id="cn" name="name" maxlength="80" required value="${esc(c.name)}" autocomplete="off">
   <span class="lbl">How often</span>${checks('freq', [['days', 'On set days'], ['interval', 'Every so often'], ['ondemand', 'When needed']], v => v === c.freq, 'radio')}
   <div class="f-days">${checks('days', DAYS.map((d, i) => [i, d]), v => c.freq !== 'days' || c.days.includes(v))}</div>
