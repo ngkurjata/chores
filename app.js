@@ -5,6 +5,9 @@ const L = Logic, $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+// Chore names always show with each word capitalized. Letters already in capitals are left alone.
+const cap = n => n.trim().replace(/(^|[\s(\/&\-–—"“])(\p{Ll})/gu, (m, a, c) => a + c.toUpperCase());
+const load = async () => { const d = await Store.load(today()); for (const c of d.chores) c.name = cap(c.name); return d; };
 const today = () => L.iso(new Date());
 let D = { people: [], chores: [], tasks: [] }, me = ls.get('choresMe'), tab = 'schedule', allDays = false, jump = true, undoId = null, toastT, busy = 0;
 
@@ -45,12 +48,12 @@ function nextSpot(due, skipId) {
 const open = () => D.tasks.filter(t => t.status === 'open' && chore(t)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : pos(a) - pos(b));
 
 async function refresh() {
-  D = await Store.load(today());
+  D = await load();
   const add = L.missing(D.chores, D.tasks, today());
-  if (add.length) { await Store.addTasks(add); D = await Store.load(today()); }
+  if (add.length) { await Store.addTasks(add); D = await load(); }
   // Tidy up: everyday chores nobody ticked are closed as not done once they're out of the past week.
   const old = D.tasks.filter(t => t.status === 'open' && chore(t) && daily(t) && t.due < L.addDays(today(), -7));
-  if (old.length) { await Promise.all(old.map(t => Store.setTask(t.id, { status: 'missed', closed_on: t.due, closed_at: new Date(t.due + 'T20:00:00').toISOString() }, 'open'))); D = await Store.load(today()); }
+  if (old.length) { await Promise.all(old.map(t => Store.setTask(t.id, { status: 'missed', closed_on: t.due, closed_at: new Date(t.due + 'T20:00:00').toISOString() }, 'open'))); D = await load(); }
   if (!names().includes(me)) me = null;
   render();
 }
@@ -184,7 +187,7 @@ const checks = (name, list, on, type) => `<div class="seg">${list.map(([v, l]) =
 function editor(c) {
   const last = D.last.find(x => x.chore_id === c.id), cur = D.tasks.find(t => t.chore_id === c.id && t.status === 'open'), e = c.every_days || 7, u = e % 30 === 0 ? 30 : e % 7 === 0 ? 7 : 1;
   sheet(`<form id="cf" data-id="${esc(c.id)}"><h2>Edit “${esc(c.name)}”</h2>${`<p class="mut">${last ? `Last done: ${day(last.closed_on)}, ${esc(say(last.done_by))}` : 'Not done yet'}</p>`}
-  <label class="lbl" for="cn">Chore</label><input id="cn" name="name" maxlength="80" required value="${esc(c.name)}" autocomplete="off">
+  <label class="lbl" for="cn">Chore</label><input id="cn" name="name" maxlength="80" required value="${esc(c.name)}" autocomplete="off" autocapitalize="words">
   <span class="lbl">How often</span>${checks('freq', [['days', 'On set days'], ['interval', 'Every so often'], ['ondemand', 'When needed']], v => v === c.freq, 'radio')}
   <div class="f-days">${checks('days', DAYS.map((d, i) => [i, d]), v => c.freq !== 'days' || c.days.includes(v))}</div>
   <div class="f-int"><span class="lbl">Every</span><div class="two"><input type="number" name="every" min="1" max="99" value="${e / u}" aria-label="Number"><select name="unit" aria-label="Unit">${[[1, 'days'], [7, 'weeks'], [30, 'months']].map(([v, l]) => `<option value="${v}" ${v === u ? 'selected' : ''}>${l}</option>`).join('')}</select></div><label class="lbl" for="nd">Next due</label><input type="date" id="nd" name="next" value="${(c.freq === 'interval' && cur && cur.due) || today()}"><p class="mut">After that, it counts from the day it was last done.</p></div>
@@ -200,7 +203,7 @@ async function saveChore(f) {
   const ev = Math.round(Number(v.get('every')) * Number(v.get('unit')));
   if (freq === 'interval' && !(ev >= 1 && ev <= 1000)) return toast('Enter how often, such as 2 weeks.');
   const next = v.get('next') || T;
-  const c = { ...(old || { active: true, standing: {}, sort: Math.max(0, ...D.chores.map(x => x.sort)) + 10 }), name: v.get('name').trim(), freq, days, every_days: freq === 'interval' ? ev : null, next_due: freq === 'interval' ? next : null, who };
+  const c = { ...(old || { active: true, standing: {}, sort: Math.max(0, ...D.chores.map(x => x.sort)) + 10 }), name: cap(v.get('name')), freq, days, every_days: freq === 'interval' ? ev : null, next_due: freq === 'interval' ? next : null, who };
   c.standing = Object.fromEntries(Object.entries(c.standing).filter(([d, p]) => freq === 'days' && days.includes(+d) && (!who.length || who.includes(p))));
   shut();
   await run(async () => {
@@ -242,7 +245,7 @@ const big = (v, title, note, face) => `<button class="big" data-a="k" data-id="$
 const kform = body => `<form id="kf">${body}<button class="pri wide">Next</button></form>`;
 const kask = {
   kind: () => ['One time or regular?', big('kind=once', 'One time') + big('kind=regular', 'Regular', 'It keeps coming back')],
-  what: () => ['What needs doing?', kform(`<input name="name" maxlength="80" required autofocus autocomplete="off" aria-label="What needs doing?" value="${esc(K.name || '')}">`)],
+  what: () => ['What needs doing?', kform(`<input name="name" maxlength="80" required autofocus autocomplete="off" autocapitalize="words" aria-label="What needs doing?" value="${esc(K.name || '')}">`)],
   often: () => ['How often?', [['daily', 'Every day'], ['days', 'Certain days of the week'], ['7', 'Every week'], ['14', 'Every 2 weeks'], ['30', 'Every month'], ['other', 'Something else']].map(([v, l]) => big('often=' + v, l)).join('')],
   days: () => ['Which days?', kform(checks('days', DAYS.map((d, i) => [i, d]), v => (K.days || []).includes(v)))],
   every: () => ['Every how long?', kform(`<div class="two"><input type="number" name="every" min="1" max="99" required value="${K.every || 3}" aria-label="Number"><select name="unit" aria-label="Unit">${[[1, 'days'], [7, 'weeks'], [30, 'months']].map(([v, l]) => `<option value="${v}" ${v === (K.unit || 30) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`)],
@@ -258,7 +261,7 @@ function kset(o) { Object.assign(K, o); K.i++; if (K.i < ksteps().length) kiosk(
 function kanswer(f) {
   const v = new FormData(f), st = ksteps()[K.i];
   if (st === 'what') {
-    const name = v.get('name').trim();
+    const name = cap(v.get('name'));
     if (!name) return toast('Type what needs doing.');
     if (K.kind === 'regular' && D.chores.some(c => c.active && c.name.toLowerCase() === name.toLowerCase())) return toast('That one is already on the Chores list.');
     return kset({ name });
