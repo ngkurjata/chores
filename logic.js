@@ -29,7 +29,7 @@
         const last = mine.filter(t => t.status !== 'open').sort((a, b) => (a.closed_at < b.closed_at ? 1 : -1))[0];
         // Done: count from when it was done. Not needed: count from when it would have been done. Missed: still needs doing.
         const due = !last ? (c.next_due || today) : last.status === 'missed' ? last.closed_on
-          : addDays(last.status === 'skipped' && last.due > last.closed_on ? last.due : last.closed_on, c.every_days);
+          : addDays((last.status === 'skipped' || last.status === 'removed') && last.due > last.closed_on ? last.due : last.closed_on, c.every_days);
         out.push({ chore_id: c.id, slot: last ? 'after:' + last.id : 'first', due, ...owner(c, due) });
       }
     }

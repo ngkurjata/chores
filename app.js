@@ -30,14 +30,14 @@ const daily = t => { const c = chore(t); return c.freq === 'days' && c.days.leng
 // Days missed in a row since it was last done or skipped.
 function missedDays(t) {
   if (!daily(t) || t.due !== today()) return 0;
-  const before = D.tasks.filter(x => x.chore_id === t.chore_id && daily(x) && x.due < t.due), last = before.filter(x => x.status === 'done' || x.status === 'skipped').map(x => x.due).sort().pop() || '';
+  const before = D.tasks.filter(x => x.chore_id === t.chore_id && daily(x) && x.due < t.due), last = before.filter(x => x.status === 'done' || x.status === 'skipped' || x.status === 'removed').map(x => x.due).sort().pop() || '';
   return before.filter(x => x.due > last).length;
 }
 // Place in the day: its own if it was added by hand, otherwise the chore's usual spot.
 const pos = t => t.sort ?? chore(t).sort;
 // The spot right before the first chore still to do on that day, or the end if everything is done.
 function nextSpot(due, skipId) {
-  const list = D.tasks.filter(t => chore(t) && t.id !== skipId && (t.status === 'done' ? t.closed_on : t.due) === due), open = list.filter(t => t.status === 'open').map(pos);
+  const list = D.tasks.filter(t => chore(t) && t.status !== 'removed' && t.id !== skipId && (t.status === 'done' ? t.closed_on : t.due) === due), open = list.filter(t => t.status === 'open').map(pos);
   if (!open.length) return Math.max(0, ...list.map(pos)) + 10;
   const n = Math.min(...open), before = list.map(pos).filter(x => x < n);
   return before.length ? (Math.max(...before) + n) / 2 : n - 10;
@@ -75,10 +75,12 @@ const shut = () => { document.body.append(toastEl); if ($('dlg').open) $('dlg').
 const row = (t, meta, btn, cls, face) => `<div class="row ${cls || ''}">${face || faces(t.status === 'done' ? t.done_by : L.team(t))}<div><b>${esc(chore(t).name)}</b><span class="mut">${meta}</span></div>${btn || ''}</div>`;
 const b = (a, id, text, cls, more) => `<button data-a="${a}" data-id="${esc(id)}" class="${cls || ''}" ${more || ''}>${text}</button>`;
 
+// Takes a skipped or not-done row off the schedule. The record stays so the day isn't filled in again.
+const gone = t => isAdmin() ? b('hide', t.id, 'Remove', 'link', `aria-label="Remove ${esc(chore(t).name)}, ${day(t.due)}, from the schedule"`) : '';
 // One upcoming, due or past-due chore.
 const line = t => {
   const T = today();
-  if (t.status === 'skipped') return row(t, 'Skipped', isAdmin() ? b('undo', t.id, 'Undo', 'link', `aria-label="${esc(chore(t).name)} is needed after all"`) : '', 'off', '<span class="av none">–</span>');
+  if (t.status === 'skipped') return row(t, 'Skipped', isAdmin() ? b('undo', t.id, 'Undo', 'link', `aria-label="${esc(chore(t).name)} is needed after all"`) + gone(t) : '', 'off', '<span class="av none">–</span>');
   const c = chore(t), wk = c.freq === 'days' && t.how === 'repeat' ? `, every ${DAYS[L.dow(t.due)]}` : '';
   const who = t.who ? esc(teamText(t)) + wk : c.who.length ? esc(whoText(c)) : t.due > T ? 'Open' : 'Nobody yet';
   const can = L.canSignUp(t, c, me);
@@ -95,7 +97,7 @@ const views = {
     const T = today(), o = open(), end = L.addDays(T, 7);
     // Done chores sit on the day they were done. Missed and not-needed ones stay on the day they were due.
     const when = t => t.status === 'done' ? t.closed_on : t.due;
-    const past = D.tasks.filter(t => chore(t) && when(t) >= L.addDays(T, -7) && when(t) < T && (t.status !== 'open' || daily(t))).sort((a, b) => when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : pos(a) - pos(b));
+    const past = D.tasks.filter(t => chore(t) && when(t) >= L.addDays(T, -7) && when(t) < T && t.status !== 'removed' && (t.status !== 'open' || daily(t))).sort((a, b) => when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : pos(a) - pos(b));
     const doneToday = D.tasks.filter(t => chore(t) && when(t) === T && (t.status === 'done' || t.status === 'missed')).sort((a, b) => pos(a) - pos(b));
     const off = D.tasks.filter(t => { const c = chore(t); return c && t.status === 'skipped' && t.due >= T && (extra(t) || movedFrom(t) || (c.active && (c.freq !== 'days' || c.days.includes(L.dow(t.due))))); });
     // Each day is its own block, so its heading can stick below the bar until the next day pushes it away.
@@ -107,7 +109,7 @@ const views = {
       const face = off ? '<span class="av none">–</span>' : faces(t.status === 'done' ? t.done_by : L.team(t));
       const at = new Date(t.closed_at), time = when(t) === T && L.iso(at) === T ? ' · ' + at.toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }) : '';
       const text = t.status === 'done' ? `Done by ${esc(say(t.done_by))}${time}` : t.status === 'skipped' ? 'Skipped' : 'Not done' + (t.who ? ' · ' + esc(say(L.team(t))) : '');
-      return row(t, text, when(t) === T ? b('undo', t.id, 'Undo', 'link') : '', t.status === 'done' ? 'done' : 'off', b('past', t.id, face, 'face', `aria-label="Change who did ${esc(chore(t).name)}, ${day(when(t))}"`));
+      return row(t, text, (when(t) === T ? b('undo', t.id, 'Undo', 'link') : '') + (t.status === 'done' ? '' : gone(t)), t.status === 'done' ? 'done' : 'off', b('past', t.id, face, 'face', `aria-label="Change who did ${esc(chore(t).name)}, ${day(when(t))}"`));
     };
     let h = `<section id="past"><p class="mut">${past.length ? 'The last week. Tap a circle to change who did it.' : 'Finished chores will show up here.'}</p>${group(past, when, pastLine)}</section><section id="now">`;
     const now = next.filter(t => t.due === T);
@@ -117,7 +119,7 @@ const views = {
     return h + (allDays ? '' : b('alldays', '', 'Show later chores', 'wide')) + '</section>';
   },
   chores() {
-    return (isAdmin() ? b('edit', '', 'Add Regularly Occurring Chore', 'pri wide') : '') + '<div style="height:8px"></div>' + D.chores.filter(c => c.active).map(c => `<div class="row"><div><b>${esc(c.name)}</b><span class="mut">${esc(freqText(c))}${c.who.length ? ' · ' + esc(c.who.join(' or ')) : ''}</span></div>${isAdmin() ? b('edit', c.id, 'Edit') : ''}</div>`).join('');
+    return '<div style="height:8px"></div>' + D.chores.filter(c => c.active).map(c => `<div class="row"><div><b>${esc(c.name)}</b><span class="mut">${esc(freqText(c))}${c.who.length ? ' · ' + esc(c.who.join(' or ')) : ''}</span></div>${isAdmin() ? b('edit', c.id, 'Edit') : ''}</div>`).join('');
   }
 };
 
@@ -145,7 +147,7 @@ function offToday() {
   const first = d.querySelector('.row:not(.done):not(.off)') || d.querySelector('.row,p');
   return first.getBoundingClientRect().top - barHeight() - d.querySelector('h2').offsetHeight;
 }
-const showJump = () => { $('add').hidden = !me || tab !== 'schedule'; $('jump').hidden = !me || tab !== 'schedule' || Math.abs(offToday()) <= 160; };
+const showJump = () => { $('add').hidden = !me; $('jump').hidden = !me || tab !== 'schedule' || Math.abs(offToday()) <= 160; };
 addEventListener('resize', () => document.documentElement.style.setProperty('--bar', barHeight() + 'px'));
 addEventListener('scroll', showJump, { passive: true });
 
@@ -180,16 +182,15 @@ const skip = t => Store.setTask(t.id, { status: 'skipped', closed_on: today(), c
 const checks = (name, list, on, type) => `<div class="seg">${list.map(([v, l]) => `<label><input type="${type || 'checkbox'}" name="${name}" value="${esc(v)}" ${on(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`;
 
 function editor(c) {
-  const n = !c; c = c || { name: '', freq: 'days', days: [0, 1, 2, 3, 4, 5, 6], every_days: 7, who: [] };
   const last = D.last.find(x => x.chore_id === c.id), cur = D.tasks.find(t => t.chore_id === c.id && t.status === 'open'), e = c.every_days || 7, u = e % 30 === 0 ? 30 : e % 7 === 0 ? 7 : 1;
-  sheet(`<form id="cf" data-id="${esc(c.id || '')}"><h2>${n ? 'Add Regularly Occurring Chore' : 'Edit chore'}</h2>${n ? '' : `<p class="mut">${last ? `Last done: ${day(last.closed_on)}, ${esc(say(last.done_by))}` : 'Not done yet'}</p>`}
+  sheet(`<form id="cf" data-id="${esc(c.id)}"><h2>Edit chore</h2>${`<p class="mut">${last ? `Last done: ${day(last.closed_on)}, ${esc(say(last.done_by))}` : 'Not done yet'}</p>`}
   <label class="lbl" for="cn">Chore</label><input id="cn" name="name" maxlength="80" required value="${esc(c.name)}" autocomplete="off">
   <span class="lbl">How often</span>${checks('freq', [['days', 'On set days'], ['interval', 'Every so often'], ['ondemand', 'When needed']], v => v === c.freq, 'radio')}
   <div class="f-days">${checks('days', DAYS.map((d, i) => [i, d]), v => c.freq !== 'days' || c.days.includes(v))}</div>
   <div class="f-int"><span class="lbl">Every</span><div class="two"><input type="number" name="every" min="1" max="99" value="${e / u}" aria-label="Number"><select name="unit" aria-label="Unit">${[[1, 'days'], [7, 'weeks'], [30, 'months']].map(([v, l]) => `<option value="${v}" ${v === u ? 'selected' : ''}>${l}</option>`).join('')}</select></div><label class="lbl" for="nd">Next due</label><input type="date" id="nd" name="next" value="${(c.freq === 'interval' && cur && cur.due) || today()}"><p class="mut">After that, it counts from the day it was last done.</p></div>
   <span class="lbl">Who does it</span>${checks('who', names().map(p => [p, p]), v => c.who.includes(v))}
   <p class="mut">Pick one person and it's always theirs. Pick two or more and only they can take it. Pick nobody and anyone can.</p>
-  <div class="acts">${n ? '' : b('remove', c.id, 'Remove', 'late', 'type="button"')}<button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>`);
+  <div class="acts">${b('remove', c.id, 'Remove', 'late', 'type="button"')}<button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>`);
 }
 async function saveChore(f) {
   const v = new FormData(f), old = D.chores.find(c => c.id === f.dataset.id), freq = v.get('freq'), who = v.getAll('who');
@@ -234,18 +235,43 @@ function saveTeam(f) {
   });
 }
 
-// "+ Chore": what needs doing, then when. It goes on once, open for anyone to take.
-let K = null;
+// "+ Chore": one question per screen. Parents pick one time or regular first; the girls only add one-time chores.
+let K = null, hidden = null;
+const ksteps = () => [...(isAdmin() ? ['kind'] : []), 'what', ...(K.kind !== 'regular' ? ['when'] : ['often', ...(K.often === 'days' ? ['days'] : K.often === 'other' ? ['every'] : []), ...(K.often === 'daily' || K.often === 'days' ? [] : ['when']), 'who'])];
+const big = (v, title, note, face) => `<button class="big" data-a="k" data-id="${esc(v)}">${face || ''}<span>${title}${note ? `<small>${note}</small>` : ''}</span></button>`;
+const kform = body => `<form id="kf">${body}<button class="pri wide">Next</button></form>`;
 const kask = {
-  what: () => ['What needs doing?', `<form id="kf"><input name="name" maxlength="80" required autofocus autocomplete="off" aria-label="What needs doing?" value="${esc(K.name || '')}"><button class="pri wide">Next</button></form>`],
-  when: () => ['When?', [today(), L.addDays(today(), 1)].map(d => `<button class="big" data-a="kwhen" data-id="${d}"><span>${day(d)}</span></button>`).join('')
-    + `<form id="kd"><label class="lbl" for="kdate">Another day</label><div class="two"><input type="date" id="kdate" name="due" required min="${today()}"><button class="pri">Add</button></div></form>`]
+  kind: () => ['One time or regular?', big('kind=once', 'One time') + big('kind=regular', 'Regular', 'It keeps coming back')],
+  what: () => ['What needs doing?', kform(`<input name="name" maxlength="80" required autofocus autocomplete="off" aria-label="What needs doing?" value="${esc(K.name || '')}">`)],
+  often: () => ['How often?', [['daily', 'Every day'], ['days', 'Certain days of the week'], ['7', 'Every week'], ['14', 'Every 2 weeks'], ['30', 'Every month'], ['other', 'Something else']].map(([v, l]) => big('often=' + v, l)).join('')],
+  days: () => ['Which days?', kform(checks('days', DAYS.map((d, i) => [i, d]), v => (K.days || []).includes(v)))],
+  every: () => ['Every how long?', kform(`<div class="two"><input type="number" name="every" min="1" max="99" required value="${K.every || 3}" aria-label="Number"><select name="unit" aria-label="Unit">${[[1, 'days'], [7, 'weeks'], [30, 'months']].map(([v, l]) => `<option value="${v}" ${v === (K.unit || 30) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`)],
+  when: () => [K.kind === 'regular' ? "When's the first time?" : 'When?', [today(), L.addDays(today(), 1)].map(d => big('due=' + d, day(d))).join('')
+    + `<form id="kf"><label class="lbl" for="kdate">Another day</label><div class="two"><input type="date" id="kdate" name="due" required min="${today()}"><button class="pri">Next</button></div></form>`],
+  who: () => ['Who usually does it?', big('who=', 'Anyone', 'People sign up each time', av(null)) + names().map(p => big('who=' + p, esc(p), '', av(p))).join('')]
 };
-function kiosk(step) {
-  const [title, body] = kask[step](), back = step === 'when';
-  sheet(`<div class="kiosk"><div class="kbar">${back ? b('kback', '', '← Back', 'link') : b('shut', '', 'Cancel', 'link')}${back ? b('shut', '', 'Cancel', 'link') : ''}</div>${back ? `<p class="mut">${esc(K.name)}</p>` : ''}<h2>${title}</h2>${body}</div>`);
+function kiosk() {
+  const [title, body] = kask[ksteps()[K.i]](), note = K.name && ksteps()[K.i] !== 'what' ? `<p class="mut">${esc(K.name)}</p>` : '';
+  sheet(`<div class="kiosk"><div class="kbar">${K.i ? b('kback', '', '← Back', 'link') : b('shut', '', 'Cancel', 'link')}${K.i ? b('shut', '', 'Cancel', 'link') : ''}</div>${note}<h2>${title}</h2>${body}</div>`);
 }
-function kname(name) { K.name = name.trim(); K.name ? kiosk('when') : toast('Type what needs doing.'); }
+function kset(o) { Object.assign(K, o); K.i++; if (K.i < ksteps().length) kiosk(); else K.kind === 'regular' ? kregular() : ksave(K.due); }
+function kanswer(f) {
+  const v = new FormData(f), st = ksteps()[K.i];
+  if (st === 'what') {
+    const name = v.get('name').trim();
+    if (!name) return toast('Type what needs doing.');
+    if (K.kind === 'regular' && D.chores.some(c => c.active && c.name.toLowerCase() === name.toLowerCase())) return toast('That one is already on the Chores list.');
+    return kset({ name });
+  }
+  if (st === 'days') return v.getAll('days').length ? kset({ days: v.getAll('days').map(Number) }) : toast('Pick at least one day.');
+  if (st === 'every') return kset({ every: +v.get('every'), unit: +v.get('unit') });
+  kset({ due: v.get('due') });
+}
+function kregular() {
+  const k = K, set = k.often === 'daily' || k.often === 'days'; shut();
+  const c = { name: k.name, freq: set ? 'days' : 'interval', days: k.often === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : k.often === 'days' ? k.days : [], every_days: set ? null : k.often === 'other' ? k.every * k.unit : +k.often, next_due: set ? null : k.due, who: k.who ? [k.who] : [], standing: {}, active: true, sort: Math.max(0, ...D.chores.map(x => x.sort)) + 10 };
+  run(async () => { await Store.saveChore(c); toast(`${c.name} added: ${freqText(c).replace(/^E/, 'e')}.`); });
+}
 function ksave(due) {
   const name = K.name, slot = 'x' + Date.now(); let id; shut();
   run(async () => {
@@ -286,6 +312,12 @@ const acts = {
     sheet(`<form id="mf" data-id="${id}"><h2>When instead?</h2><p>${esc(chore(t).name)}</p>${[T, L.addDays(T, 1)].filter(d => d !== t.due).map(to).join('').replaceAll('<button', '<button type="button"')}<label class="lbl" for="md">Or another day</label><div class="two"><input type="date" id="md" name="due" required min="${T}"><button class="pri">Move</button></div>${b('skip', id, 'Skip this time', 'wide', 'type="button"')}${b('shut', '', 'Cancel', 'link wide', 'type="button"')}</form>`, true);
   },
   moveto(id, el) { moveTask(id, el.dataset.d); },
+  hide(id) {
+    const t = D.tasks.find(t => t.id === id), was = { status: t.status, closed_on: t.closed_on, closed_at: t.closed_at };
+    hidden = { id, was };
+    run(async () => { await Store.setTask(id, { status: 'removed', closed_on: t.closed_on || t.due, closed_at: t.closed_at || new Date(t.due + 'T20:00:00').toISOString() }); toast(`${chore(t).name}, ${day(t.due)}: removed.`, null, b('unhide', '', 'Undo')); });
+  },
+  unhide() { $('toast').hidden = true; const { id, was } = hidden; run(() => Store.setTask(id, was)); },
   notneeded(id) { const t = D.tasks.find(t => t.id === id); shut(); run(async () => { await Store.setTask(id, { status: 'skipped', done_by: [], closed_on: today(), closed_at: new Date().toISOString() }); toast(`${chore(t).name}: skipped.`); }); },
   claim(id) {
     shut();
@@ -310,8 +342,8 @@ const acts = {
     const t = D.tasks.find(t => t.id === id), on = t.status === 'done' ? t.done_by : [];
     sheet(`<form id="pf" data-id="${id}"><h2>${esc(chore(t).name)}</h2><p class="mut">${day(t.due)}</p><div class="opts">${daily(t) && t.due < today() ? '' : b('undo', id, 'Still needs doing', '', 'type="button"')}${isAdmin() && t.status !== 'skipped' ? b('notneeded', id, 'Skip', '', 'type="button"') : ''}</div><h3>Who did it?</h3><p class="mut">Pick one or more.${t.status === 'done' ? ' If nobody did, untick everyone.' : ''}</p>${picker(on)}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>`);
   },
-  popup() { K = {}; kiosk('what'); },
-  kwhen(d) { ksave(d); }, kback() { kiosk('what'); },
+  popup() { K = { i: 0 }; kiosk(); },
+  k(v) { const i = v.indexOf('='); kset({ [v.slice(0, i)]: v.slice(i + 1) }); }, kback() { K.i--; kiosk(); },
   edit(id) { editor(D.chores.find(c => c.id === id)); },
   remove(id) { const c = D.chores.find(c => c.id === id); sheet(`<h2>Remove ${esc(c.name)}?</h2><p>It comes off everyone's list. What's already been done stays in the history.</p><div class="acts"><button data-a="shut">Keep it</button>${b('removeyes', id, 'Remove', 'pri')}</div>`); },
   removeyes(id) { const c = D.chores.find(c => c.id === id); shut(); run(async () => { await Store.saveChore({ ...c, active: false }); await Store.delTasks(D.tasks.filter(t => t.chore_id === id && t.status === 'open').map(t => t.id)); }); }
@@ -338,8 +370,7 @@ document.addEventListener('submit', async e => {
   if (f.id === 'mf') return moveTask(f.dataset.id, f.due.value);
   if (f.id === 'wf') return saveTeam(f);
   if (f.id === 'df') { const by = readPicks(f); if (!by.length) return toast('Pick who did it.'); shut(); return markDone(D.tasks.find(t => t.id === f.dataset.id), by); }
-  if (f.id === 'kf') return kname(f.elements.name.value);
-  if (f.id === 'kd') return ksave(f.due.value);
+  if (f.id === 'kf') return kanswer(f);
   if (f.id === 'lf') { try { await Store.signIn(f.email.value.trim(), f.password.value); await start(); } catch (x) { $('lerr').textContent = "That didn't work. Check the email and password."; } }
 });
 
