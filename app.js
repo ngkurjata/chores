@@ -117,11 +117,7 @@ const views = {
     return h + (allDays ? '' : b('alldays', '', 'Show later chores', 'wide')) + '</section>';
   },
   chores() {
-    const info = c => {
-      const next = c.freq === 'interval' && D.tasks.find(t => t.chore_id === c.id && t.status === 'open'), last = D.last.find(x => x.chore_id === c.id);
-      return `${esc(freqText(c))}${c.who.length ? ' · ' + esc(whoText(c)) : ''}${next ? ` · Next: ${day(next.due)}` : ''}</span><span class="mut">${last ? `Last done: ${day(last.closed_on)}, ${esc(say(last.done_by))}` : 'Not done yet'}`;
-    };
-    return (isAdmin() ? b('edit', '', 'Add Regularly Occurring Chore', 'pri wide') : '') + '<div style="height:8px"></div>' + D.chores.filter(c => c.active).map(c => `<div class="row"><div><b>${esc(c.name)}</b><span class="mut">${info(c)}</span></div>${isAdmin() ? b('edit', c.id, 'Edit') : ''}</div>`).join('');
+    return (isAdmin() ? b('edit', '', 'Add Regularly Occurring Chore', 'pri wide') : '') + '<div style="height:8px"></div>' + D.chores.filter(c => c.active).map(c => `<div class="row"><div><b>${esc(c.name)}</b><span class="mut">${esc(freqText(c))}${c.who.length ? ' · ' + esc(c.who.join(' or ')) : ''}</span></div>${isAdmin() ? b('edit', c.id, 'Edit') : ''}</div>`).join('');
   }
 };
 
@@ -185,8 +181,8 @@ const checks = (name, list, on, type) => `<div class="seg">${list.map(([v, l]) =
 
 function editor(c) {
   const n = !c; c = c || { name: '', freq: 'days', days: [0, 1, 2, 3, 4, 5, 6], every_days: 7, who: [] };
-  const cur = D.tasks.find(t => t.chore_id === c.id && t.status === 'open'), e = c.every_days || 7, u = e % 30 === 0 ? 30 : e % 7 === 0 ? 7 : 1;
-  sheet(`<form id="cf" data-id="${esc(c.id || '')}"><h2>${n ? 'Add Regularly Occurring Chore' : 'Edit chore'}</h2>
+  const last = D.last.find(x => x.chore_id === c.id), cur = D.tasks.find(t => t.chore_id === c.id && t.status === 'open'), e = c.every_days || 7, u = e % 30 === 0 ? 30 : e % 7 === 0 ? 7 : 1;
+  sheet(`<form id="cf" data-id="${esc(c.id || '')}"><h2>${n ? 'Add Regularly Occurring Chore' : 'Edit chore'}</h2>${n ? '' : `<p class="mut">${last ? `Last done: ${day(last.closed_on)}, ${esc(say(last.done_by))}` : 'Not done yet'}</p>`}
   <label class="lbl" for="cn">Chore</label><input id="cn" name="name" maxlength="80" required value="${esc(c.name)}" autocomplete="off">
   <span class="lbl">How often</span>${checks('freq', [['days', 'On set days'], ['interval', 'Every so often'], ['ondemand', 'When needed']], v => v === c.freq, 'radio')}
   <div class="f-days">${checks('days', DAYS.map((d, i) => [i, d]), v => c.freq !== 'days' || c.days.includes(v))}</div>
