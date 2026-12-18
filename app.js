@@ -261,12 +261,21 @@ function savePast(f) {
   });
 }
 
-const markDone = (t, by) => run(async () => {
-  // A daily chore ticked off late still counts for the day it was due.
-  const past = t.due < today() && chore(t).freq === 'days';
-  const won = await Store.setTask(t.id, { status: 'done', done_by: by, closed_on: past ? t.due : today(), closed_at: (past ? new Date(t.due + 'T20:00:00') : new Date()).toISOString() }, 'open');
-  won ? toast(`${chore(t).name}: done by ${say(by)}`, t.id) : toast('Someone already marked that one.');
-});
+// Something past due could have been done on its day or only just now, so ask. An everyday chore counts for its own day.
+let overdue = null;
+function markDone(t, by, on) {
+  const T = today();
+  if (!on && t.due < T && !daily(t)) {
+    overdue = { t, by };
+    const days = [T, L.addDays(T, -1), t.due].filter((d, i, a) => a.indexOf(d) === i);
+    return sheet(`<h2>When was it done?</h2><p>${esc(chore(t).name)}</p>${days.map(d => b('doneon', d, day(d), 'wide')).join('')}${b('shut', '', 'Cancel', 'link wide')}`, true);
+  }
+  on = on || (t.due < T ? t.due : T);
+  return run(async () => {
+    const won = await Store.setTask(t.id, { status: 'done', done_by: by, closed_on: on, closed_at: (on === T ? new Date() : new Date(on + 'T20:00:00')).toISOString() }, 'open');
+    won ? toast(`${chore(t).name}: done by ${say(by)}${on === T ? '' : ', ' + day(on).replace('Yesterday', 'yesterday')}`, t.id) : toast('Someone already marked that one.');
+  });
+}
 const skip = t => Store.setTask(t.id, { status: 'skipped', closed_on: today(), closed_at: new Date().toISOString() }, 'open');
 const checks = (name, list, on, type) => `<div class="seg">${list.map(([v, l]) => `<label><input type="${type || 'checkbox'}" name="${name}" value="${esc(v)}" ${on(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`;
 
@@ -390,6 +399,7 @@ const acts = {
     const they = say(on.includes(me) ? ['you', ...on.filter(p => p !== me)] : on);
     sheet(`<h2>Did ${esc(they)} do it?</h2><p>${esc(chore(t).name)}${t.due === today() ? '' : ', ' + day(t.due).replace(/^[TY]/, m => day(t.due).includes(',') ? m : m.toLowerCase())}</p>${b('didit', id, 'Yes', 'pri wide')}${b('whodid', id, 'No, someone else', 'wide')}${b('shut', '', 'Cancel', 'link wide')}`, true);
   },
+  doneon(d) { const { t, by } = overdue; shut(); markDone(t, by, d); },
   didit(id) { const t = D.tasks.find(t => t.id === id); shut(); markDone(t, L.team(t)); },
   whodid(id) {
     const t = D.tasks.find(t => t.id === id), on = L.team(t);
