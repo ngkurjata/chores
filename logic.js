@@ -13,6 +13,9 @@
     return r ? { who: r, how: 'repeat' } : { who: null, how: null };
   }
 
+  // Skipping one turn doesn't shift the rest: the next date on the same rhythm that's still ahead.
+  const afterSkip = (due, on, every) => { let d = addDays(due, every); while (d <= on) d = addDays(d, every); return d; };
+
   // Tasks that should exist but don't yet. Slots are predictable, so two phones can't create duplicates.
   function missing(chores, tasks, today) {
     const out = [];
@@ -27,9 +30,9 @@
         }
       } else if (c.freq === 'interval' && !mine.some(t => t.status === 'open')) {
         const last = mine.filter(t => t.status !== 'open').sort((a, b) => (a.closed_at < b.closed_at ? 1 : -1))[0];
-        // Done: count from when it was done. Not needed: count from when it would have been done. Missed: still needs doing.
+        // Done: count from when it was done. Skipped: keep the usual rhythm. Missed: still needs doing.
         const due = !last ? (c.next_due || today) : last.status === 'missed' ? last.closed_on
-          : addDays((last.status === 'skipped' || last.status === 'removed') && last.due > last.closed_on ? last.due : last.closed_on, c.every_days);
+          : last.status === 'done' ? addDays(last.closed_on, c.every_days) : afterSkip(last.due, last.closed_on, c.every_days);
         out.push({ chore_id: c.id, slot: last ? 'after:' + last.id : 'first', due, ...owner(c, due) });
       }
     }
@@ -42,5 +45,5 @@
   // Anyone can take an unclaimed task, right up to the day, unless it's kept for certain people.
   const canSignUp = (t, c, me) => t.status === 'open' && !t.who && (!c.who.length || c.who.includes(me));
 
-  g.Logic = { iso, toDate, addDays, dow, team, owner, missing, canSignUp, AHEAD };
+  g.Logic = { iso, toDate, addDays, dow, team, owner, afterSkip, missing, canSignUp, AHEAD };
 })(typeof window !== 'undefined' ? window : globalThis);

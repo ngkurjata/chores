@@ -89,8 +89,8 @@ const line = t => {
   const c = chore(t), wk = c.freq === 'days' && t.how === 'repeat' ? `, every ${DAYS[L.dow(t.due)]}` : '';
   const who = t.who ? esc(teamText(t)) + wk : c.who.length ? esc(whoText(c)) : t.due > T ? 'Open' : 'Nobody yet';
   const can = L.canSignUp(t, c, me);
-  const n = missedDays(t), second = isAdmin() ? (daily(t) || extra(t) ? b('skip', t.id, 'Skip', 'link') : b('move', t.id, 'Not now', 'link')) : '';
-  const main = t.due <= T ? second + b('done', t.id, 'Mark done') : second + (can ? b('claim', t.id, "I'll do it") : t.who && !isMine(t) ? b('help', t.id, "I'll help") : '');
+  const n = missedDays(t), second = isAdmin() ? b('skip', t.id, 'Skip', 'link') : '';
+  const main = t.due <= T ? second + b('done', t.id, 'Done') : second + (can ? b('claim', t.id, "I'll do it") : t.who && !isMine(t) ? b('help', t.id, "I'll help") : '');
   const tap = can && !isAdmin() ? 'claim' : 'more';
   const label = tap === 'claim' ? `Sign up for ${c.name}, ${day(t.due)}` : `${c.name}, ${day(t.due)}: ${t.who ? say(L.team(t)) : 'nobody yet'}. Change`;
   return row(t, (t.due < T ? day(t.due) + ' · ' : '') + who + (movedFrom(t) ? ` · moved from ${day(movedFrom(t))}` : '') + (n ? ` · <span class="late">missed ${n === 1 ? 'yesterday' : n + ' days'}</span>` : ''), main, isMine(t) ? 'mine' : '', b(tap, t.id, faces(L.team(t)), 'face', `aria-label="${esc(label)}"`));
@@ -393,12 +393,12 @@ const acts = {
   didit(id) { const t = D.tasks.find(t => t.id === id); shut(); markDone(t, L.team(t)); },
   whodid(id) {
     const t = D.tasks.find(t => t.id === id), on = L.team(t);
-    sheet(`<form id="df" data-id="${id}"><h2>Who did it?</h2><p>${esc(chore(t).name)}. Pick one or more.</p>${picker(on.length ? [] : [me])}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Mark done</button></div></form>`);
+    sheet(`<form id="df" data-id="${id}"><h2>Who did it?</h2><p>${esc(chore(t).name)}. Pick one or more.</p>${picker(on.length ? [] : [me])}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Done</button></div></form>`);
   },
   undo(id) { id = id || undoId; $('toast').hidden = true; shut(); const t = D.tasks.find(t => t.id === id); run(() => reopen(t)); },
   move(id) {
     const t = D.tasks.find(t => t.id === id), T = today(), to = d => `<button data-a="moveto" data-id="${id}" data-d="${d}" class="wide">${day(d)}</button>`;
-    sheet(`<form id="mf" data-id="${id}"><h2>When instead?</h2><p>${esc(chore(t).name)}</p>${[T, L.addDays(T, 1)].filter(d => d !== t.due).map(to).join('').replaceAll('<button', '<button type="button"')}<label class="lbl" for="md">Or another day</label><div class="two"><input type="date" id="md" name="due" required min="${T}"><button class="pri">Move</button></div>${b('skip', id, 'Skip this time', 'wide', 'type="button"')}${b('shut', '', 'Cancel', 'link wide', 'type="button"')}</form>`, true);
+    sheet(`<form id="mf" data-id="${id}"><h2>When instead?</h2><p>${esc(chore(t).name)}</p>${[T, L.addDays(T, 1)].filter(d => d !== t.due).map(to).join('').replaceAll('<button', '<button type="button"')}<label class="lbl" for="md">Or another day</label><div class="two"><input type="date" id="md" name="due" required min="${T}"><button class="pri">Move</button></div>${b('shut', '', 'Cancel', 'link wide', 'type="button"')}</form>`, true);
   },
   moveto(id, el) { moveTask(id, el.dataset.d); },
   hide(id) {
@@ -418,15 +418,15 @@ const acts = {
   repeat(id) { $('toast').hidden = true; shut(); standing(id, true); }, norepeat(id) { shut(); standing(id, false); },
   more(id) {
     const t = D.tasks.find(t => t.id === id), c = chore(t), T = today(), d = DAYS[L.dow(t.due)], mine = isMine(t), solo = mine && L.team(t).length === 1;
-    const opt = (a, text) => b(a, id, text, '', 'type="button"'), own = [opt('done', t.due > T ? 'Mark done early' : 'Mark done')];
+    const opt = (a, text) => b(a, id, text, '', 'type="button"'), own = [opt('done', t.due > T ? 'Done early' : 'Done')];
     if (solo && c.freq === 'days' && !extra(t) && t.due > T) own.push(t.how === 'repeat' ? opt('norepeat', `Stop every ${d}`) : opt('repeat', `Make it every ${d}`));
     if (!mine) own.push(t.who ? opt('help', "I'll help") : opt('claim', "I'll do it"));
     if (mine && t.due >= T && (t.who !== me || t.how === 'signup' || t.how === 'repeat')) own.push(opt('drop', "I can't do it"));
-    if (isAdmin()) own.push(...(extra(t) ? [opt('move', 'Move to another day'), opt('skip', 'Skip')] : [daily(t) ? opt('skip', 'Skip') : opt('move', 'Not now')]));
+    if (isAdmin()) own.push(...(daily(t) ? [] : [opt('move', 'Move to another day')]), opt('skip', 'Skip'));
     const top = `<h2>${esc(c.name)}</h2><p class="mut">${day(t.due)}${t.who ? ' · ' + esc(say(L.team(t))) : ''}</p><div class="opts">${own.join('')}</div>`;
     sheet(isAdmin() ? `<form id="wf" data-id="${id}">${top}<h3>Who's doing it?</h3><p class="mut">Pick one or more.</p>${picker(L.team(t))}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>` : top + b('shut', '', 'Close', 'wide'));
   },
-  skip(id) { const t = D.tasks.find(t => t.id === id); shut(); run(async () => { await skip(t) ? toast(`${chore(t).name}, ${day(t.due)}: skipped.`, id) : toast('Someone already changed that one.'); }); },
+  skip(id) { const t = D.tasks.find(t => t.id === id); shut(); run(async () => { const c = chore(t), next = c.freq === 'interval' && !extra(t) ? ` Next: ${day(L.afterSkip(t.due, today(), c.every_days))}.` : ''; await skip(t) ? toast(`${c.name}, ${day(t.due)}: skipped.${next}`, id) : toast('Someone already changed that one.'); }); },
   past(id) {
     const t = D.tasks.find(t => t.id === id), on = t.status === 'done' ? t.done_by : [];
     sheet(`<form id="pf" data-id="${id}"><h2>${esc(chore(t).name)}</h2><p class="mut">${day(t.due)}</p><div class="opts">${daily(t) && t.due < today() ? '' : b('undo', id, 'Still needs doing', '', 'type="button"')}${isAdmin() && t.status !== 'skipped' ? b('notneeded', id, 'Skip', '', 'type="button"') : ''}</div><h3>Who did it?</h3><p class="mut">Pick one or more.${t.status === 'done' ? ' If nobody did, untick everyone.' : ''}</p>${picker(on)}<div class="acts"><button type="button" data-a="shut">Cancel</button><button class="pri">Save</button></div></form>`);
